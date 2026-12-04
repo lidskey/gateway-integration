@@ -7,9 +7,11 @@ import { DataSource, In } from 'typeorm';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { Course } from '../src/courses/entities/course.entity.js';
+import { GatewayClient } from '../src/gateway/gateway.client.js';
 import { Transaction } from '../src/transactions/entities/transaction.entity.js';
 import { User } from '../src/users/entities/user.entity.js';
 import { Role } from '../src/users/enums/role.enum.js';
+import { FakeGatewayClient } from './fake-gateway.js';
 
 // Requer o MySQL rodando (docker compose up -d) e as migrations aplicadas.
 // Cada execução usa e-mails únicos e apaga o que criou no final.
@@ -50,7 +52,10 @@ describe('Autenticação e acesso (e2e)', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(GatewayClient)
+      .useValue(new FakeGatewayClient())
+      .compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
     await app.init();
