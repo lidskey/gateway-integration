@@ -1,19 +1,30 @@
 import {
+  BadGatewayException,
   BadRequestException,
+  ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { isMissingReferenceViolation } from '../common/database/mysql-errors.js';
 import { CoursesService } from '../courses/courses.service.js';
+import {
+  GATEWAY_ACTION_STATUS,
+  GatewayAction,
+  GatewayClient,
+  GatewayError,
+} from '../gateway/gateway.client.js';
 import { User } from '../users/entities/user.entity.js';
 import { Role } from '../users/enums/role.enum.js';
 import { UsersService } from '../users/users.service.js';
 import { Transaction } from './entities/transaction.entity.js';
 import { PaymentMethod } from './enums/payment-method.enum.js';
 import { TransactionStatus } from './enums/transaction-status.enum.js';
+import { PAYMENT_ACTIONS, statusFromGateway } from './payment-rules.js';
 import { decodeCursor, encodeCursor } from './transactions.cursor.js';
 import {
+  GatewayResultData,
   TransactionFilter,
   TransactionsRepository,
 } from './transactions.repository.js';
@@ -37,10 +48,13 @@ export interface TransactionPage {
 
 @Injectable()
 export class TransactionsService {
+  private readonly logger = new Logger(TransactionsService.name);
+
   constructor(
     private readonly transactions: TransactionsRepository,
     private readonly users: UsersService,
     private readonly courses: CoursesService,
+    private readonly gateway: GatewayClient,
   ) {}
 
   async create(input: CreateTransactionInput): Promise<Transaction> {
@@ -60,8 +74,9 @@ export class TransactionsService {
       );
     }
 
+    let transaction: Transaction;
     try {
-      return await this.transactions.insert({
+      transaction = await this.transactions.insert({
         userId: input.userId,
         courseId: course.id,
         amountCents: course.priceCents,
@@ -77,6 +92,116 @@ export class TransactionsService {
       }
       throw error;
     }
+
+    // A transação já está gravada antes da chamada ao gateway, e a chamada
+    // fica fora de qualquer transação do banco: se o gateway falhar, o
+    // registro permanece, marcado como FAILED e com o motivo.
+    try {
+      const payment = await this.gateway.createPayment({
+        amountCents: transaction.amountCents,
+        currency: transaction.currency,
+        method: transaction.paymentMethod,
+        reference: transaction.id,
+      });
+      const status = statusFromGateway(payment.status);
+      this.logger.log(
+        `Transação ${transaction.id}: pagamento ${payment.id} criado, status ${status}`,
+      );
+      return await this.applyGatewayResult(transaction, {
+        status,
+        gatewayPaymentId: payment.id,
+        pixCode: payment.pix_code ?? null,
+      });
+    } catch (error) {
+      if (!(error instanceof GatewayError)) throw error;
+      this.logger.warn(
+        `Falha ao criar pagamento da transação ${transaction.id}: ${error.message}`,
+      );
+      await this.applyGatewayResult(transaction, {
+        status: TransactionStatus.FAILED,
+        failureReason: error.message,
+      });
+      throw new BadGatewayException({
+        statusCode: 502,
+        error: 'Bad Gateway',
+        message:
+          'Não foi possível processar o pagamento no gateway; a transação foi registrada como falha',
+        transactionId: transaction.id,
+      });
+    }
+  }
+
+  /**
+   * Ações do admin sobre o pagamento (aprovar, recusar, cancelar, estornar).
+   * Sem webhook no gateway, aprovar e recusar fazem o papel da confirmação.
+   */
+  async runPaymentAction(
+    id: string,
+    action: GatewayAction,
+  ): Promise<Transaction> {
+    const rule = PAYMENT_ACTIONS[action];
+    const transaction = await this.transactions.findById(id);
+    if (!transaction) {
+      throw new NotFoundException(`Transação ${id} não encontrada`);
+    }
+    if (!rule.from.includes(transaction.status)) {
+      throw new ConflictException(
+        `Não é possível ${rule.label} uma transação com status ${transaction.status}`,
+      );
+    }
+    if (!transaction.gatewayPaymentId) {
+      throw new ConflictException(
+        `Transação ${id} não tem pagamento registrado no gateway`,
+      );
+    }
+
+    let gatewayStatus: string;
+    try {
+      ({ status: gatewayStatus } = await this.gateway.runAction(
+        transaction.gatewayPaymentId,
+        action,
+      ));
+    } catch (error) {
+      if (!(error instanceof GatewayError)) throw error;
+      this.logger.warn(
+        `Falha ao ${rule.label} a transação ${id} no gateway: ${error.message}`,
+      );
+      throw new BadGatewayException(
+        `Não foi possível ${rule.label} o pagamento no gateway; nada foi alterado`,
+      );
+    }
+    if (gatewayStatus !== GATEWAY_ACTION_STATUS[action]) {
+      throw new BadGatewayException(
+        `Gateway devolveu status inesperado (${gatewayStatus}); nada foi alterado`,
+      );
+    }
+
+    const updated = await this.transactions.updateIfStatus(id, rule.from, {
+      status: rule.to,
+    });
+    if (!updated) {
+      throw new ConflictException(
+        `O status da transação ${id} mudou durante a operação; tente de novo`,
+      );
+    }
+    this.logger.log(
+      `Transação ${id}: ${action} no pagamento ${transaction.gatewayPaymentId}, ${transaction.status} → ${rule.to}`,
+    );
+    transaction.status = rule.to;
+    return transaction;
+  }
+
+  /** Grava o resultado do gateway numa transação que ainda está PENDING. */
+  private async applyGatewayResult(
+    transaction: Transaction,
+    data: GatewayResultData,
+  ): Promise<Transaction> {
+    await this.transactions.updateIfStatus(
+      transaction.id,
+      [TransactionStatus.PENDING],
+      data,
+    );
+    return Object.assign(transaction, data);
   }
 
   /**
