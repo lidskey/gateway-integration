@@ -11,6 +11,12 @@ export class TransactionResponseDto {
   status: TransactionStatus;
   paymentMethod: PaymentMethod;
   installments: number;
+  /** Id do pagamento no gateway; null se o gateway falhou. */
+  gatewayPaymentId: string | null;
+  /** Código Pix para o cliente pagar (simulado no staging). */
+  pixCode: string | null;
+  /** Motivo da falha, quando status é failed por erro no gateway. */
+  failureReason: string | null;
   createdAt: Date;
   updatedAt: Date;
 
@@ -24,6 +30,9 @@ export class TransactionResponseDto {
       status: transaction.status,
       paymentMethod: transaction.paymentMethod,
       installments: transaction.installments,
+      gatewayPaymentId: transaction.gatewayPaymentId,
+      pixCode: transaction.pixCode,
+      failureReason: transaction.failureReason,
       createdAt: transaction.createdAt,
       updatedAt: transaction.updatedAt,
     };

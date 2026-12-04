@@ -56,6 +56,29 @@ export class Transaction {
   @Column({ type: 'tinyint', unsigned: true, default: 1 })
   installments: number;
 
+  /** Id do pagamento no gateway; null se a chamada ao gateway falhou. */
+  @Column({
+    name: 'gateway_payment_id',
+    type: 'varchar',
+    length: 64,
+    nullable: true,
+    unique: true,
+  })
+  gatewayPaymentId: string | null;
+
+  /** Código Pix devolvido pelo gateway (só para pagamentos Pix). */
+  @Column({ name: 'pix_code', type: 'varchar', length: 255, nullable: true })
+  pixCode: string | null;
+
+  /** Por que a transação falhou (ex.: gateway fora do ar). */
+  @Column({
+    name: 'failure_reason',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
+  failureReason: string | null;
+
   // Precisão de milissegundos: é o que o Date do JavaScript preserva,
   // e a paginação por cursor compara esse valor.
   @CreateDateColumn({
