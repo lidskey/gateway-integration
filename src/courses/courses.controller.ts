@@ -8,7 +8,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth } from '@nestjs/swagger';
+import { ApiOperation } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { Role } from '../users/enums/role.enum.js';
@@ -22,14 +22,15 @@ import { UpdateCourseDto } from './dto/update-course.dto.js';
 export class CoursesController {
   constructor(private readonly coursesService: CoursesService) {}
 
+  @ApiOperation({ summary: '[ADMIN] Criar curso' })
   @Post()
-  @ApiBearerAuth()
   @Roles(Role.ADMIN)
   async create(@Body() dto: CreateCourseDto): Promise<CourseResponseDto> {
     return CourseResponseDto.from(await this.coursesService.create(dto));
   }
 
   /** Catálogo: público. */
+  @ApiOperation({ summary: '[Público] Listar cursos' })
   @Get()
   @Public()
   async findAll(
@@ -40,6 +41,7 @@ export class CoursesController {
     );
   }
 
+  @ApiOperation({ summary: '[Público] Ver curso' })
   @Get(':id')
   @Public()
   async findOne(
@@ -49,8 +51,11 @@ export class CoursesController {
   }
 
   /** Para tirar um curso de venda use { "active": false }. */
+  @ApiOperation({
+    summary: '[ADMIN] Editar curso',
+    description: 'Para tirar um curso de venda, envie `{ "active": false }`.',
+  })
   @Patch(':id')
-  @ApiBearerAuth()
   @Roles(Role.ADMIN)
   async update(
     @Param('id', ParseIntPipe) id: number,

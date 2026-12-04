@@ -1,7 +1,19 @@
-import { SetMetadata } from '@nestjs/common';
+import { applyDecorators, SetMetadata } from '@nestjs/common';
+import { ApiBearerAuth, ApiForbiddenResponse } from '@nestjs/swagger';
 import { Role } from '../../users/enums/role.enum.js';
 
 export const ROLES_KEY = 'roles';
 
-/** Restringe a rota (ou o controller) aos perfis informados. */
-export const Roles = (...roles: Role[]) => SetMetadata(ROLES_KEY, roles);
+/**
+ * Restringe a rota (ou o controller) aos perfis informados. Também
+ * documenta no Swagger o token exigido e o 403 com o perfil, então a
+ * documentação acompanha a regra.
+ */
+export const Roles = (...roles: Role[]) =>
+  applyDecorators(
+    SetMetadata(ROLES_KEY, roles),
+    ApiBearerAuth(),
+    ApiForbiddenResponse({
+      description: `Perfil exigido: ${roles.join(' ou ')}`,
+    }),
+  );
