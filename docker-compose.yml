@@ -1,0 +1,18 @@
+# Nome fixo: o volume não depende do nome da pasta.
+name: gateway-integration
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: gateway-integration-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+      MYSQL_DATABASE: ${DB_DATABASE}
+    ports:
+      - '${DB_PORT}:3306'
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+volumes:
+  mysql_data:

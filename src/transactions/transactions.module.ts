@@ -1,0 +1,19 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { CoursesModule } from '../courses/courses.module.js';
+import { UsersModule } from '../users/users.module.js';
+import { Transaction } from './entities/transaction.entity.js';
+import { TransactionsController } from './transactions.controller.js';
+import { TransactionsRepository } from './transactions.repository.js';
+import { TransactionsService } from './transactions.service.js';
+
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([Transaction]),
+    UsersModule,
+    CoursesModule,
+  ],
+  controllers: [TransactionsController],
+  providers: [TransactionsService, TransactionsRepository],
+})
+export class TransactionsModule {}

@@ -1,0 +1,764 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-12-04T00:00:00.000Z",
+  "__export_source": "insomnia.desktop.app:v2023.5.8",
+  "resources": [
+    {
+      "_id": "wrk_backend_api",
+      "_type": "workspace",
+      "parentId": null,
+      "name": "gateway-integration (auth)",
+      "scope": "collection",
+      "description": "Roteiro de testes de autenticação e perfis. Rode as pastas na ordem. Antes, preencha admin_email e admin_password no Base Environment com os valores de ADMIN_EMAIL e ADMIN_PASSWORD do .env."
+    },
+    {
+      "_id": "env_base",
+      "_type": "environment",
+      "parentId": "wrk_backend_api",
+      "name": "Base Environment",
+      "data": {
+        "base_url": "http://localhost:3000",
+        "course_id": 1,
+        "password": "senha12345",
+        "ana_email": "ana@teste.com",
+        "bruno_email": "bruno@teste.com",
+        "admin_email": "",
+        "admin_password": ""
+      }
+    },
+    {
+      "_id": "fld_1",
+      "_type": "request_group",
+      "parentId": "wrk_backend_api",
+      "name": "1. Públicas",
+      "metaSortKey": 0
+    },
+    {
+      "_id": "fld_2",
+      "_type": "request_group",
+      "parentId": "wrk_backend_api",
+      "name": "2. Cadastro e login",
+      "metaSortKey": 1
+    },
+    {
+      "_id": "fld_3",
+      "_type": "request_group",
+      "parentId": "wrk_backend_api",
+      "name": "3. Cliente (Ana)",
+      "metaSortKey": 2
+    },
+    {
+      "_id": "fld_4",
+      "_type": "request_group",
+      "parentId": "wrk_backend_api",
+      "name": "4. Isolamento (Bruno)",
+      "metaSortKey": 3
+    },
+    {
+      "_id": "fld_5",
+      "_type": "request_group",
+      "parentId": "wrk_backend_api",
+      "name": "5. Cliente em rota de admin (403)",
+      "metaSortKey": 4
+    },
+    {
+      "_id": "fld_6",
+      "_type": "request_group",
+      "parentId": "wrk_backend_api",
+      "name": "6. Admin",
+      "metaSortKey": 5
+    },
+    {
+      "_id": "fld_7",
+      "_type": "request_group",
+      "parentId": "wrk_backend_api",
+      "name": "7. Erros de token e curso inativo",
+      "metaSortKey": 6
+    },
+    {
+      "_id": "fld_8",
+      "_type": "request_group",
+      "parentId": "wrk_backend_api",
+      "name": "8. Cliente novo: cadastro e compra sem login",
+      "metaSortKey": 7
+    },
+    {
+      "_id": "req_health",
+      "_type": "request",
+      "parentId": "fld_1",
+      "name": "01 · Health",
+      "method": "GET",
+      "url": "{{ _.base_url }}/health",
+      "description": "Esperado: 200 { \"status\": \"ok\", \"database\": \"up\" }",
+      "headers": [],
+      "body": {},
+      "authentication": {},
+      "parameters": [],
+      "metaSortKey": 1
+    },
+    {
+      "_id": "req_courses",
+      "_type": "request",
+      "parentId": "fld_1",
+      "name": "02 · Listar cursos",
+      "method": "GET",
+      "url": "{{ _.base_url }}/courses",
+      "description": "Esperado: 200, lista de cursos (sem token)",
+      "headers": [],
+      "body": {},
+      "authentication": {},
+      "parameters": [],
+      "metaSortKey": 2
+    },
+    {
+      "_id": "req_register_ana",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "03 · Registrar Ana",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/register",
+      "description": "Esperado: 201 com user.role CUSTOMER, accessToken e sem senha na resposta (409 se já rodou antes)",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Ana\",\n  \"email\": \"{{ _.ana_email }}\",\n  \"password\": \"{{ _.password }}\"\n}"
+      },
+      "authentication": {},
+      "parameters": [],
+      "metaSortKey": 3
+    },
+    {
+      "_id": "req_register_bruno",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "04 · Registrar Bruno tentando ser ADMIN",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/register",
+      "description": "Esperado: 201 com user.role CUSTOMER: o role do body é ignorado (409 se já rodou antes)",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Bruno\",\n  \"email\": \"{{ _.bruno_email }}\",\n  \"password\": \"{{ _.password }}\",\n  \"role\": \"ADMIN\"\n}"
+      },
+      "authentication": {},
+      "parameters": [],
+      "metaSortKey": 4
+    },
+    {
+      "_id": "req_register_dup",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "05 · Registrar Ana de novo",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/register",
+      "description": "Esperado: 409 e-mail já cadastrado",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Ana\",\n  \"email\": \"{{ _.ana_email }}\",\n  \"password\": \"{{ _.password }}\"\n}"
+      },
+      "authentication": {},
+      "parameters": [],
+      "metaSortKey": 5
+    },
+    {
+      "_id": "req_login_ana",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "06 · Login Ana",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "description": "Esperado: 200 com accessToken",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"email\": \"{{ _.ana_email }}\",\n  \"password\": \"{{ _.password }}\"\n}"
+      },
+      "authentication": {},
+      "parameters": [],
+      "metaSortKey": 6
+    },
+    {
+      "_id": "req_login_bruno",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "07 · Login Bruno",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "description": "Esperado: 200 com accessToken",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"email\": \"{{ _.bruno_email }}\",\n  \"password\": \"{{ _.password }}\"\n}"
+      },
+      "authentication": {},
+      "parameters": [],
+      "metaSortKey": 7
+    },
+    {
+      "_id": "req_login_admin",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "08 · Login Admin",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "description": "Esperado: 200 com accessToken (preencha admin_email e admin_password no environment)",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"email\": \"{{ _.admin_email }}\",\n  \"password\": \"{{ _.admin_password }}\"\n}"
+      },
+      "authentication": {},
+      "parameters": [],
+      "metaSortKey": 8
+    },
+    {
+      "_id": "req_login_wrong",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "09 · Login com senha errada",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "description": "Esperado: 401 \"E-mail ou senha inválidos\"",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"email\": \"{{ _.ana_email }}\",\n  \"password\": \"senha-errada\"\n}"
+      },
+      "authentication": {},
+      "parameters": [],
+      "metaSortKey": 9
+    },
+    {
+      "_id": "req_login_unknown",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "10 · Login com e-mail inexistente",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "description": "Esperado: 401 com a MESMA mensagem da senha errada",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"email\": \"ninguem@teste.com\",\n  \"password\": \"{{ _.password }}\"\n}"
+      },
+      "authentication": {},
+      "parameters": [],
+      "metaSortKey": 10
+    },
+    {
+      "_id": "req_tx_ana_pix",
+      "_type": "request",
+      "parentId": "fld_3",
+      "name": "11 · Comprar com Pix",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions",
+      "description": "Esperado: 201 com o userId da Ana e status pending",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"courseId\": {{ _.course_id }},\n  \"paymentMethod\": \"pix\"\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 11
+    },
+    {
+      "_id": "req_tx_ana_card",
+      "_type": "request",
+      "parentId": "fld_3",
+      "name": "12 · Comprar no cartão em 3x",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions",
+      "description": "Esperado: 201",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"courseId\": {{ _.course_id }},\n  \"paymentMethod\": \"credit_card\",\n  \"installments\": 3\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 12
+    },
+    {
+      "_id": "req_tx_ana_boleto_parcelado",
+      "_type": "request",
+      "parentId": "fld_3",
+      "name": "13 · Boleto parcelado",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions",
+      "description": "Esperado: 400 parcelamento só no cartão",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"courseId\": {{ _.course_id }},\n  \"paymentMethod\": \"boleto\",\n  \"installments\": 3\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 13
+    },
+    {
+      "_id": "req_tx_ana_userid",
+      "_type": "request",
+      "parentId": "fld_3",
+      "name": "14 · Comprar enviando userId",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions",
+      "description": "Esperado: 400 userId não é aceito no body",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"userId\": 999,\n  \"courseId\": {{ _.course_id }},\n  \"paymentMethod\": \"pix\"\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 14
+    },
+    {
+      "_id": "req_list_ana",
+      "_type": "request",
+      "parentId": "fld_3",
+      "name": "15 · Listar minhas transações",
+      "method": "GET",
+      "url": "{{ _.base_url }}/transactions",
+      "description": "Esperado: 200 só as transações da Ana",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 15
+    },
+    {
+      "_id": "req_list_ana_filter",
+      "_type": "request",
+      "parentId": "fld_3",
+      "name": "16 · Listar tentando filtrar outro userId",
+      "method": "GET",
+      "url": "{{ _.base_url }}/transactions?userId=999",
+      "description": "Esperado: 200 ainda só as da Ana (filtro ignorado para cliente)",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 16
+    },
+    {
+      "_id": "req_get_ana_tx",
+      "_type": "request",
+      "parentId": "fld_3",
+      "name": "17 · Ver minha transação",
+      "method": "GET",
+      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_tx_ana_pix', 'b64::JC5pZA==::46b', 'no-history', 60 %}",
+      "description": "Esperado: 200",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 17
+    },
+    {
+      "_id": "req_bruno_get_ana_tx",
+      "_type": "request",
+      "parentId": "fld_4",
+      "name": "18 · Bruno vê transação da Ana",
+      "method": "GET",
+      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_tx_ana_pix', 'b64::JC5pZA==::46b', 'no-history', 60 %}",
+      "description": "Esperado: 404: recurso de outra pessoa",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_bruno', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 18
+    },
+    {
+      "_id": "req_bruno_list",
+      "_type": "request",
+      "parentId": "fld_4",
+      "name": "19 · Bruno lista transações",
+      "method": "GET",
+      "url": "{{ _.base_url }}/transactions",
+      "description": "Esperado: 200 sem as transações da Ana",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_bruno', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 19
+    },
+    {
+      "_id": "req_ana_users",
+      "_type": "request",
+      "parentId": "fld_5",
+      "name": "20 · Cliente lista usuários",
+      "method": "GET",
+      "url": "{{ _.base_url }}/users",
+      "description": "Esperado: 403",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 20
+    },
+    {
+      "_id": "req_ana_create_course",
+      "_type": "request",
+      "parentId": "fld_5",
+      "name": "21 · Cliente cria curso",
+      "method": "POST",
+      "url": "{{ _.base_url }}/courses",
+      "description": "Esperado: 403",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"title\": \"Teste\",\n  \"priceCents\": 1000\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 21
+    },
+    {
+      "_id": "req_admin_list",
+      "_type": "request",
+      "parentId": "fld_6",
+      "name": "22 · Listar todas as transações",
+      "method": "GET",
+      "url": "{{ _.base_url }}/transactions?limit=100",
+      "description": "Esperado: 200 com transações de todos os clientes",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 22
+    },
+    {
+      "_id": "req_admin_list_ana",
+      "_type": "request",
+      "parentId": "fld_6",
+      "name": "23 · Filtrar transações da Ana",
+      "method": "GET",
+      "url": "{{ _.base_url }}/transactions?userId={% response 'body', 'req_tx_ana_pix', 'b64::JC51c2VySWQ=::46b', 'no-history', 60 %}",
+      "description": "Esperado: 200 só as da Ana",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 23
+    },
+    {
+      "_id": "req_admin_get_ana_tx",
+      "_type": "request",
+      "parentId": "fld_6",
+      "name": "24 · Ver transação da Ana",
+      "method": "GET",
+      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_tx_ana_pix', 'b64::JC5pZA==::46b', 'no-history', 60 %}",
+      "description": "Esperado: 200",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 24
+    },
+    {
+      "_id": "req_admin_users",
+      "_type": "request",
+      "parentId": "fld_6",
+      "name": "25 · Listar usuários",
+      "method": "GET",
+      "url": "{{ _.base_url }}/users",
+      "description": "Esperado: 200 com role e sem senha",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 25
+    },
+    {
+      "_id": "req_admin_create_course",
+      "_type": "request",
+      "parentId": "fld_6",
+      "name": "26 · Criar curso",
+      "method": "POST",
+      "url": "{{ _.base_url }}/courses",
+      "description": "Esperado: 201",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"title\": \"Curso de teste Insomnia\",\n  \"priceCents\": 4990\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 26
+    },
+    {
+      "_id": "req_admin_disable_course",
+      "_type": "request",
+      "parentId": "fld_6",
+      "name": "27 · Desativar o curso criado",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/courses/{% response 'body', 'req_admin_create_course', 'b64::JC5pZA==::46b', 'no-history', 60 %}",
+      "description": "Esperado: 200 com active false",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"active\": false\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 27
+    },
+    {
+      "_id": "req_admin_buy",
+      "_type": "request",
+      "parentId": "fld_6",
+      "name": "28 · Admin tenta comprar",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions",
+      "description": "Esperado: 403: só CUSTOMER compra",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"courseId\": {{ _.course_id }},\n  \"paymentMethod\": \"pix\"\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 28
+    },
+    {
+      "_id": "req_no_token",
+      "_type": "request",
+      "parentId": "fld_7",
+      "name": "29 · Sem token",
+      "method": "GET",
+      "url": "{{ _.base_url }}/transactions",
+      "description": "Esperado: 401",
+      "headers": [],
+      "body": {},
+      "authentication": {},
+      "parameters": [],
+      "metaSortKey": 29
+    },
+    {
+      "_id": "req_bad_token",
+      "_type": "request",
+      "parentId": "fld_7",
+      "name": "30 · Token inválido",
+      "method": "GET",
+      "url": "{{ _.base_url }}/transactions",
+      "description": "Esperado: 401",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "abc"
+      },
+      "parameters": [],
+      "metaSortKey": 30
+    },
+    {
+      "_id": "req_buy_inactive",
+      "_type": "request",
+      "parentId": "fld_7",
+      "name": "31 · Comprar curso desativado",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions",
+      "description": "Esperado: 422 curso não disponível para venda (rode antes o 27 · Desativar o curso criado)",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"courseId\": {% response 'body', 'req_admin_create_course', 'b64::JC5pZA==::46b', 'no-history', 60 %},\n  \"paymentMethod\": \"pix\"\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 31
+    },
+    {
+      "_id": "req_register_new",
+      "_type": "request",
+      "parentId": "fld_8",
+      "name": "32 · Cadastrar cliente novo",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/register",
+      "description": "Esperado: 201 com user e accessToken (e-mail aleatório: pode rodar quantas vezes quiser)",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Carla\",\n  \"email\": \"carla-{% uuid 'v4' %}@teste.com\",\n  \"password\": \"{{ _.password }}\"\n}"
+      },
+      "authentication": {},
+      "parameters": [],
+      "metaSortKey": 32
+    },
+    {
+      "_id": "req_new_buy",
+      "_type": "request",
+      "parentId": "fld_8",
+      "name": "33 · Comprar com o token do cadastro",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions",
+      "description": "Esperado: 201 com o userId da Carla, sem ter chamado o login",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"courseId\": {{ _.course_id }},\n  \"paymentMethod\": \"pix\"\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_register_new', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'no-history', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 33
+    }
+  ]
+}
