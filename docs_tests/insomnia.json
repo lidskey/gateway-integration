@@ -84,6 +84,13 @@
       "metaSortKey": 7
     },
     {
+      "_id": "fld_9",
+      "_type": "request_group",
+      "parentId": "wrk_backend_api",
+      "name": "9. Gateway: confirmação, cancelamento e estorno",
+      "metaSortKey": 8
+    },
+    {
       "_id": "req_health",
       "_type": "request",
       "parentId": "fld_1",
@@ -759,6 +766,200 @@
       },
       "parameters": [],
       "metaSortKey": 33
+    },
+    {
+      "_id": "req_pay_buy",
+      "_type": "request",
+      "parentId": "fld_9",
+      "name": "34 · Ana compra com Pix",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions",
+      "description": "Esperado: 201 status pending, com gatewayPaymentId e pixCode do gateway",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"courseId\": {{ _.course_id }},\n  \"paymentMethod\": \"pix\"\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 34
+    },
+    {
+      "_id": "req_pay_customer_approve",
+      "_type": "request",
+      "parentId": "fld_9",
+      "name": "35 · Ana tenta aprovar o próprio pagamento",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy', 'b64::JC5pZA==::46b', 'never', 60 %}/approve",
+      "description": "Esperado: 403: só ADMIN",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 35
+    },
+    {
+      "_id": "req_pay_approve",
+      "_type": "request",
+      "parentId": "fld_9",
+      "name": "36 · Admin aprova",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy', 'b64::JC5pZA==::46b', 'never', 60 %}/approve",
+      "description": "Esperado: 200 status paid",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 36
+    },
+    {
+      "_id": "req_pay_refund",
+      "_type": "request",
+      "parentId": "fld_9",
+      "name": "37 · Admin estorna",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy', 'b64::JC5pZA==::46b', 'never', 60 %}/refund",
+      "description": "Esperado: 200 status refunded",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 37
+    },
+    {
+      "_id": "req_pay_refund_again",
+      "_type": "request",
+      "parentId": "fld_9",
+      "name": "38 · Admin estorna de novo",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy', 'b64::JC5pZA==::46b', 'never', 60 %}/refund",
+      "description": "Esperado: 409: transação já estornada",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 38
+    },
+    {
+      "_id": "req_pay_buy2",
+      "_type": "request",
+      "parentId": "fld_9",
+      "name": "39 · Ana compra no cartão",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions",
+      "description": "Esperado: 201 status pending (cartão também começa pendente)",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"courseId\": {{ _.course_id }},\n  \"paymentMethod\": \"credit_card\",\n  \"installments\": 2\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 39
+    },
+    {
+      "_id": "req_pay_cancel",
+      "_type": "request",
+      "parentId": "fld_9",
+      "name": "40 · Admin cancela",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy2', 'b64::JC5pZA==::46b', 'never', 60 %}/cancel",
+      "description": "Esperado: 200 status canceled",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 40
+    },
+    {
+      "_id": "req_pay_approve_canceled",
+      "_type": "request",
+      "parentId": "fld_9",
+      "name": "41 · Admin tenta aprovar a cancelada",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy2', 'b64::JC5pZA==::46b', 'never', 60 %}/approve",
+      "description": "Esperado: 409: só pendente pode ser aprovada",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 41
+    },
+    {
+      "_id": "req_pay_buy3",
+      "_type": "request",
+      "parentId": "fld_9",
+      "name": "42 · Ana compra com boleto",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions",
+      "description": "Esperado: 201 status pending",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"courseId\": {{ _.course_id }},\n  \"paymentMethod\": \"boleto\"\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 42
+    },
+    {
+      "_id": "req_pay_decline",
+      "_type": "request",
+      "parentId": "fld_9",
+      "name": "43 · Admin recusa",
+      "method": "POST",
+      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy3', 'b64::JC5pZA==::46b', 'never', 60 %}/decline",
+      "description": "Esperado: 200 status failed",
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+      },
+      "parameters": [],
+      "metaSortKey": 43
     }
   ]
 }

@@ -83,6 +83,41 @@ O seed não altera nada se o e-mail já existir.
 | `JWT_EXPIRES_IN` | Validade do token, ex.: `1h`. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Usados só pelo `npm run seed:admin`. |
 
+## Gateway de pagamento
+
+Toda compra (`POST /transactions`) gera um pagamento no gateway [juntosefaz](https://www.juntosefaz.com.br/gateway) (ambiente **staging**: operações simuladas, sem dinheiro real).
+
+### Fluxo da compra
+
+1. A transação é gravada como `pending`.
+2. O pagamento é criado no gateway (`POST /payments`), com o valor convertido de centavos para reais e `reference` igual ao id da transação.
+3. A transação recebe `gatewayPaymentId` e, no Pix, o `pixCode`. Todos os métodos (pix, boleto e cartão) começam `pending`.
+
+Se o gateway falhar (fora do ar, timeout, erro), a API responde **502** com o `transactionId`. A transação fica registrada como `failed`, com o motivo em `failureReason`, e o cliente pode fazer uma nova compra. A criação do pagamento **não é repetida automaticamente**: o gateway não tem chave de idempotência, então repetir o pedido poderia criar um pagamento duplicado.
+
+### Ações do admin
+
+O gateway não envia webhooks nem permite consultar o status real de um pagamento. Por isso, a confirmação é feita por um admin:
+
+| Rota (só ADMIN) | Transição |
+|---|---|
+| `POST /transactions/:id/approve` | `pending` → `paid` |
+| `POST /transactions/:id/decline` | `pending` → `failed` |
+| `POST /transactions/:id/cancel` | `pending` → `canceled` |
+| `POST /transactions/:id/refund` | `paid` → `refunded` |
+
+Qualquer outra transição responde **409**. O gateway aceita ações em qualquer ordem, então essa regra fica na API. Se o gateway falhar numa ação, a resposta é **502** e nada é alterado.
+
+### Variáveis de ambiente
+
+| Variável | Descrição |
+|---|---|
+| `GATEWAY_BASE_URL` | URL base da API do gateway. |
+| `GATEWAY_TOKEN` | Token de staging, obtido na conta do gateway. |
+| `GATEWAY_TIMEOUT_MS` | Tempo máximo de espera por resposta (padrão `10000`). |
+
+Os testes não chamam o gateway real: os e2e usam um gateway falso (`test/fake-gateway.ts`).
+
 ## Run tests
 
 ```bash
