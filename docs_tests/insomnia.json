@@ -793,13 +793,13 @@
       "metaSortKey": 34
     },
     {
-      "_id": "req_pay_customer_approve",
+      "_id": "req_pay_check_paid",
       "_type": "request",
       "parentId": "fld_9",
-      "name": "35 · Ana tenta aprovar o próprio pagamento",
-      "method": "POST",
-      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy', 'b64::JC5pZA==::46b', 'never', 60 %}/approve",
-      "description": "Esperado: 403: só ADMIN",
+      "name": "35 · Ana vê a compra (espere 5 s)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy', 'b64::JC5pZA==::46b', 'never', 60 %}",
+      "description": "Esperado: 200 status paid depois de ~5 s: o simulador aprovou no gateway e enviou o webhook. Antes disso, pending",
       "headers": [],
       "body": {},
       "authentication": {
@@ -810,18 +810,18 @@
       "metaSortKey": 35
     },
     {
-      "_id": "req_pay_approve",
+      "_id": "req_pay_customer_refund",
       "_type": "request",
       "parentId": "fld_9",
-      "name": "36 · Admin aprova",
+      "name": "36 · Ana tenta estornar a própria compra",
       "method": "POST",
-      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy', 'b64::JC5pZA==::46b', 'never', 60 %}/approve",
-      "description": "Esperado: 200 status paid",
+      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy', 'b64::JC5pZA==::46b', 'never', 60 %}/refund",
+      "description": "Esperado: 403: só ADMIN",
       "headers": [],
       "body": {},
       "authentication": {
         "type": "bearer",
-        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
+        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
       },
       "parameters": [],
       "metaSortKey": 36
@@ -833,7 +833,7 @@
       "name": "37 · Admin estorna",
       "method": "POST",
       "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy', 'b64::JC5pZA==::46b', 'never', 60 %}/refund",
-      "description": "Esperado: 200 status refunded",
+      "description": "Esperado: 200 status refunded (rode depois que a compra estiver paid)",
       "headers": [],
       "body": {},
       "authentication": {
@@ -889,10 +889,10 @@
       "_id": "req_pay_cancel",
       "_type": "request",
       "parentId": "fld_9",
-      "name": "40 · Admin cancela",
+      "name": "40 · Admin cancela (em até 5 s)",
       "method": "POST",
       "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy2', 'b64::JC5pZA==::46b', 'never', 60 %}/cancel",
-      "description": "Esperado: 200 status canceled",
+      "description": "Esperado: 200 status canceled se rodar antes da confirmação automática; depois dela, 409 (já está paid)",
       "headers": [],
       "body": {},
       "authentication": {
@@ -903,30 +903,13 @@
       "metaSortKey": 40
     },
     {
-      "_id": "req_pay_approve_canceled",
+      "_id": "req_webhook_unsigned",
       "_type": "request",
       "parentId": "fld_9",
-      "name": "41 · Admin tenta aprovar a cancelada",
+      "name": "41 · Webhook sem assinatura",
       "method": "POST",
-      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy2', 'b64::JC5pZA==::46b', 'never', 60 %}/approve",
-      "description": "Esperado: 409: só pendente pode ser aprovada",
-      "headers": [],
-      "body": {},
-      "authentication": {
-        "type": "bearer",
-        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
-      },
-      "parameters": [],
-      "metaSortKey": 41
-    },
-    {
-      "_id": "req_pay_buy3",
-      "_type": "request",
-      "parentId": "fld_9",
-      "name": "42 · Ana compra com boleto",
-      "method": "POST",
-      "url": "{{ _.base_url }}/transactions",
-      "description": "Esperado: 201 status pending",
+      "url": "{{ _.base_url }}/webhooks/gateway",
+      "description": "Esperado: 401: o webhook exige o header x-gateway-signature (HMAC com WEBHOOK_SECRET)",
       "headers": [
         {
           "name": "Content-Type",
@@ -935,31 +918,11 @@
       ],
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"courseId\": {{ _.course_id }},\n  \"paymentMethod\": \"boleto\"\n}"
+        "text": "{\n  \"paymentId\": \"payments_123\",\n  \"status\": \"approved\"\n}"
       },
-      "authentication": {
-        "type": "bearer",
-        "token": "{% response 'body', 'req_login_ana', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
-      },
+      "authentication": {},
       "parameters": [],
-      "metaSortKey": 42
-    },
-    {
-      "_id": "req_pay_decline",
-      "_type": "request",
-      "parentId": "fld_9",
-      "name": "43 · Admin recusa",
-      "method": "POST",
-      "url": "{{ _.base_url }}/transactions/{% response 'body', 'req_pay_buy3', 'b64::JC5pZA==::46b', 'never', 60 %}/decline",
-      "description": "Esperado: 200 status failed",
-      "headers": [],
-      "body": {},
-      "authentication": {
-        "type": "bearer",
-        "token": "{% response 'body', 'req_login_admin', 'b64::JC5hY2Nlc3NUb2tlbg==::46b', 'when-expired', 3300 %}"
-      },
-      "parameters": [],
-      "metaSortKey": 43
+      "metaSortKey": 41
     }
   ]
 }

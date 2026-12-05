@@ -1,6 +1,6 @@
 # gateway-integration
 
-API REST de uma **loja de cursos digitais**: clientes se cadastram, compram cursos e acompanham as próprias compras; cada compra gera um pagamento no gateway de pagamento **Juntos Se Faz** (ambiente de testes). Um administrador gerencia o catálogo e confirma, cancela, recusa ou estorna os pagamentos.
+API REST de uma **loja de cursos digitais**: clientes se cadastram, compram cursos e acompanham as próprias compras; cada compra gera um pagamento no gateway de pagamento **Juntos Se Faz** (ambiente de testes). A confirmação do pagamento chega automaticamente por um **webhook** assinado; um administrador gerencia o catálogo e pode cancelar ou estornar pagamentos.
 
 Projeto desenvolvido para o desafio técnico de Desenvolvedor Back-end Júnior da Juntos Se Faz.
 
@@ -105,7 +105,7 @@ A API fica em `http://localhost:3000` (para usar outra porta: `API_PORT=8080 doc
 
 ## Testando a API (Swagger)
 
-A documentação interativa fica em **http://localhost:3000/docs**. Cada rota mostra o perfil exigido no título (ex.: `[ADMIN] Aprovar pagamento`), os campos com exemplos e todos os códigos de resposta, com exemplo do corpo.
+A documentação interativa fica em **http://localhost:3000/docs**. Cada rota mostra o perfil exigido no título (ex.: `[ADMIN] Estornar pagamento`), os campos com exemplos e todos os códigos de resposta, com exemplo do corpo.
 
 Roteiro rápido de uma compra completa:
 
@@ -113,9 +113,9 @@ Roteiro rápido de uma compra completa:
 2. Clique em **Authorize** e cole o token. Crie um curso em `POST /courses`.
 3. `POST /auth/register` para criar um cliente. A resposta já traz um `accessToken`. Faça **Authorize → Logout** e autorize com o token do cliente.
 4. `POST /transactions` com `{ "courseId": 1, "paymentMethod": "pix" }`. A resposta traz o `id` da transação, o `gatewayPaymentId` e o `pixCode` gerados pelo gateway.
-5. Volte ao token do admin e chame `POST /transactions/{id}/approve` com o `id` da transação. O status passa a `paid`.
+5. Espere uns 5 segundos e consulte `GET /transactions/{id}`. O status passa a `paid` sozinho: o simulador aprovou o pagamento no gateway e avisou a API pelo webhook (veja [Confirmação automática por webhook](#confirmação-automática-por-webhook)).
 
-Também há uma coleção do **Insomnia** com 43 requisições em `docs_tests/insomnia.json` (importe e preencha `admin_email` e `admin_password` no environment).
+Também há uma coleção do **Insomnia** com 41 requisições em `docs_tests/insomnia.json` (importe e preencha `admin_email` e `admin_password` no environment).
 
 ## Endpoints
 
@@ -130,10 +130,9 @@ Também há uma coleção do **Insomnia** com 43 requisições em `docs_tests/in
 | `POST /transactions` | CUSTOMER | Compra um curso (cria o pagamento no gateway) |
 | `GET /transactions` | CUSTOMER, ADMIN | Lista com filtros (`status`, `paymentMethod`, `courseId`, `userId`) e paginação por cursor |
 | `GET /transactions/:id` | CUSTOMER, ADMIN | Detalhe de uma transação |
-| `POST /transactions/:id/approve` | ADMIN | `pending` → `paid` |
-| `POST /transactions/:id/decline` | ADMIN | `pending` → `failed` |
 | `POST /transactions/:id/cancel` | ADMIN | `pending` → `canceled` |
 | `POST /transactions/:id/refund` | ADMIN | `paid` → `refunded` |
+| `POST /webhooks/gateway` | Público, com assinatura HMAC | Aviso do gateway: `approved` → `paid`, `declined` → `failed` |
 
 ## Autenticação e perfis
 
@@ -188,18 +187,26 @@ Toda compra (`POST /transactions`) gera um pagamento no gateway [juntosefaz](htt
 
 Se o gateway falhar (fora do ar, timeout, erro), a API responde **502** com o `transactionId`. A transação fica registrada como `failed`, com o motivo em `failureReason`, e o cliente pode fazer uma nova compra. A criação do pagamento **não é repetida automaticamente**: o gateway não tem chave de idempotência, então repetir o pedido poderia criar um pagamento duplicado.
 
-### Ações do admin
+### Confirmação automática por webhook
 
-O gateway não envia webhooks nem permite consultar o status real de um pagamento. Por isso, a confirmação é feita por um admin:
+Num gateway de produção, quando o cliente paga o Pix o gateway avisa a loja por um webhook. A API tem esse endpoint:
+
+`POST /webhooks/gateway`, com o corpo `{ "paymentId": "payments_...", "status": "approved" | "declined" }` e o header `x-gateway-signature: sha256=<hex>`.
+
+- **Assinatura:** o header é o HMAC-SHA256 do corpo cru com o segredo `WEBHOOK_SECRET`, comparado em tempo constante. Sem assinatura válida, ou sem segredo configurado, a resposta é **401** e nada muda. A rota é pública (o gateway não tem token JWT), e a assinatura é o que a protege.
+- **Transições:** `approved` leva `pending` → `paid`, e `declined` leva `pending` → `failed`.
+- **Idempotência:** um aviso repetido responde **200** com `changed: false` e não altera nada, porque gateways reenviam webhooks. Um aviso que contradiz o status atual (ex.: `approved` numa transação cancelada) responde **409**.
+
+**Simulador de pagamento.** O gateway de staging não envia webhooks e não alcançaria uma API em `localhost`. Por isso, com `PAYMENT_AUTO_CONFIRM=true`, a própria API faz o papel do cliente pagando e do gateway avisando: alguns segundos depois da compra (`PAYMENT_AUTO_CONFIRM_DELAY_MS`, padrão 5000), ela aprova o pagamento no gateway real (`POST /payments/:id/approve`) e envia a si mesma o webhook assinado, pelo mesmo endpoint que um gateway de produção usaria. Para usar um gateway real, basta desligar o simulador e cadastrar a URL do webhook nele.
+
+### Ações do admin
 
 | Rota (só ADMIN) | Transição |
 |---|---|
-| `POST /transactions/:id/approve` | `pending` → `paid` |
-| `POST /transactions/:id/decline` | `pending` → `failed` |
 | `POST /transactions/:id/cancel` | `pending` → `canceled` |
 | `POST /transactions/:id/refund` | `paid` → `refunded` |
 
-Qualquer outra transição responde **409**. O gateway aceita ações em qualquer ordem, então essa regra fica na API. Se o gateway falhar numa ação, a resposta é **502** e nada é alterado.
+Aprovar e recusar não são ações do admin: chegam pelo webhook. Qualquer outra transição responde **409**. O gateway aceita ações em qualquer ordem, então essa regra fica na API. Se o gateway falhar numa ação, a resposta é **502** e nada é alterado.
 
 ### Variáveis de ambiente
 
@@ -208,6 +215,10 @@ Qualquer outra transição responde **409**. O gateway aceita ações em qualque
 | `GATEWAY_BASE_URL` | URL base da API do gateway. |
 | `GATEWAY_TOKEN` | Token de staging, obtido na conta do gateway. |
 | `GATEWAY_TIMEOUT_MS` | Tempo máximo de espera por resposta (padrão `10000`). |
+| `WEBHOOK_SECRET` | Segredo da assinatura do webhook (gere com `openssl rand -hex 32`). Sem ele, o webhook recusa tudo. |
+| `PAYMENT_AUTO_CONFIRM` | `true` liga o simulador que confirma os pagamentos automaticamente. |
+| `PAYMENT_AUTO_CONFIRM_DELAY_MS` | Espera antes da confirmação automática (padrão `5000`). |
+| `WEBHOOK_URL` | Para onde o simulador envia o webhook (padrão `http://localhost:$PORT/webhooks/gateway`). |
 
 Os testes não chamam o gateway real: os e2e usam um gateway falso (`test/fake-gateway.ts`).
 
@@ -219,13 +230,13 @@ npm run test:e2e    # ponta a ponta (precisa do MySQL rodando e das migrations a
 npm run test:cov    # cobertura
 ```
 
-- **Unitários:** regras de transação e de status, cliente do gateway (conversão de valores, erros, timeout, logs sem token), guard de perfis e a documentação do Swagger (o perfil no título de cada rota é conferido contra o `@Roles`/`@Public` real).
-- **E2E:** a aplicação inteira contra o MySQL, com o gateway substituído por um falso (`test/fake-gateway.ts`), sem chamadas à internet. Cobrem cadastro (o `role` do body é ignorado), 401 sem token, 403 para cliente em rota de admin, **404 quando um cliente tenta ver a transação de outro**, listagem filtrada pelo dono, aprovação, cancelamento, recusa, estorno, transições inválidas (409) e gateway fora do ar (502 com a transação registrada como `failed`).
+- **Unitários:** regras de transação e de status, webhook (transições e idempotência), assinatura HMAC, simulador de pagamento, cliente do gateway (conversão de valores, erros, timeout, logs sem token), guard de perfis e a documentação do Swagger (o perfil no título de cada rota é conferido contra o `@Roles`/`@Public` real).
+- **E2E:** a aplicação inteira contra o MySQL, com o gateway substituído por um falso (`test/fake-gateway.ts`), sem chamadas à internet. Cobrem cadastro (o `role` do body é ignorado), 401 sem token, 403 para cliente em rota de admin, **404 quando um cliente tenta ver a transação de outro**, listagem filtrada pelo dono, webhook (aprovação, recusa, aviso repetido, assinatura inválida com 401), cancelamento, estorno, transições inválidas (409) e gateway fora do ar (502 com a transação registrada como `failed`).
 - A integração com o gateway real foi validada manualmente pelo Swagger, pelo Insomnia e por um roteiro que chamou todas as rotas em sucesso e erro.
 
 ## Decisões técnicas
 
-- **Sem webhook, a confirmação é do admin.** O gateway de staging não documenta webhooks nem consulta de status real (`GET /payments/:id` só ecoa o id). Por isso, todos os pagamentos começam `pending` e as rotas de admin (`approve`, `decline`, `cancel`, `refund`) fazem o papel da confirmação, chamando a ação correspondente no gateway.
+- **Confirmação por webhook, com simulador em staging.** O gateway de staging não envia webhooks nem tem consulta de status real (`GET /payments/:id` só ecoa o id). Todos os pagamentos começam `pending`, e a confirmação chega por `POST /webhooks/gateway`, assinado com HMAC e idempotente. Em staging, um simulador interno aprova no gateway e envia esse webhook. Assim o fluxo é automático e o código de produção é o mesmo. A confirmação é agendada em memória: se a API reiniciar antes, a transação fica `pending` e o admin pode cancelá-la. Com mais tempo, isso iria para uma fila (BullMQ), e o webhook ganharia um timestamp assinado contra reenvio malicioso.
 - **Regras de transição na API.** O gateway aceita qualquer ação em qualquer ordem; a API só permite as transições válidas (409 nas demais) e grava a mudança com uma atualização condicional ao status atual, para que duas ações simultâneas não se sobrescrevam.
 - **Falha do gateway não perde a compra.** A transação é gravada antes da chamada externa (fora de transação do banco). Se o gateway falhar, ela fica `failed` com o motivo, e a API responde 502 com o `transactionId`.
 - **Sem novas tentativas automáticas.** O gateway não tem chave de idempotência; repetir um `POST /payments` poderia gerar cobrança duplicada.
@@ -256,7 +267,7 @@ O motivo foi acelerar a entrega dentro do prazo, mantendo as decisões comigo. P
 - **Plano antes do código:** em cada etapa a IA apresentou um plano com as alternativas, e eu aprovei ou escolhi a opção antes da implementação. Exemplos: manter os dados do cliente na tabela `users` em vez de criar `customers`; todos os pagamentos começarem `pending`; transação `failed` com 502 quando o gateway falha.
 - **Testes automatizados** rodando a cada mudança (build, lint e testes unitários e e2e).
 - **Testes manuais** pelo Swagger e pelo Insomnia, como cliente e como admin, incluindo o isolamento entre clientes.
-- **Validação contra o gateway real** de staging: compra, aprovação, cancelamento, recusa e estorno, além de um roteiro que chamou todas as rotas e conferiu os status esperados.
+- **Validação contra o gateway real** de staging: compra, aprovação, confirmação automática por webhook, cancelamento e estorno, além de um roteiro que chamou todas as rotas e conferiu os status esperados.
 - **Revisão de segurança** antes de publicar o repositório: conferência de que `.env`, tokens e senhas não estão versionados.
 
 ## API hospedada
