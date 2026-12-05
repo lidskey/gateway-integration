@@ -132,7 +132,22 @@ Também há uma coleção do **Insomnia** com 41 requisições em `docs_tests/in
 | `GET /transactions/:id` | CUSTOMER, ADMIN | Detalhe de uma transação |
 | `POST /transactions/:id/cancel` | ADMIN | `pending` → `canceled` |
 | `POST /transactions/:id/refund` | ADMIN | `paid` → `refunded` |
+| `GET /audit-logs` | ADMIN | Registros de auditoria, com filtros (`action`, `actorId`) e paginação (`beforeId`) |
 | `POST /webhooks/gateway` | Público, com assinatura HMAC | Aviso do gateway: `approved` → `paid`, `declined` → `failed` |
+
+## Auditoria
+
+A tabela `audit_logs` registra quem fez o quê, quando e de qual IP. Ela só recebe inserções: nenhum código altera ou apaga um registro.
+
+| Evento | Quando |
+|---|---|
+| `USER_REGISTERED` | Cadastro de cliente |
+| `LOGIN_SUCCESS` / `LOGIN_FAILED` | Login com sucesso ou com falha (sem gravar o e-mail digitado) |
+| `TRANSACTION_CANCELED` / `TRANSACTION_REFUNDED` | Admin cancelou ou estornou (com o admin, o IP e a transição) |
+| `WEBHOOK_APPLIED` | Webhook do gateway mudou o status de uma transação |
+| `WEBHOOK_REJECTED` | Webhook com assinatura ausente ou inválida (com o IP) |
+
+O admin consulta em `GET /audit-logs`. Senha, token, e-mail digitado no login e corpo das requisições nunca são gravados. Uma falha ao gravar a auditoria aparece no log da aplicação, mas não derruba a operação principal.
 
 ## Autenticação e perfis
 
@@ -241,8 +256,8 @@ npm run test:e2e    # ponta a ponta (precisa do MySQL rodando e das migrations a
 npm run test:cov    # cobertura
 ```
 
-- **Unitários:** regras de transação e de status, webhook (transições e idempotência), assinatura HMAC, simulador de pagamento, cliente do gateway (conversão de valores, erros, timeout, logs sem token), guard de perfis e a documentação do Swagger (o perfil no título de cada rota é conferido contra o `@Roles`/`@Public` real).
-- **E2E:** a aplicação inteira contra o MySQL, com o gateway substituído por um falso (`test/fake-gateway.ts`), sem chamadas à internet. Cobrem cadastro (o `role` do body é ignorado), 401 sem token, 403 para cliente em rota de admin, **404 quando um cliente tenta ver a transação de outro**, listagem filtrada pelo dono, `Idempotency-Key` (repetição devolve a mesma compra, chave reusada em outra compra é 422), webhook (aprovação, recusa, aviso repetido, assinatura inválida com 401), cancelamento, estorno, transições inválidas (409) e gateway fora do ar (502 com a transação registrada como `failed`).
+- **Unitários:** regras de transação e de status, idempotência da compra, auditoria, webhook (transições e idempotência), assinatura HMAC, simulador de pagamento, cliente do gateway (conversão de valores, erros, timeout, logs sem token), guard de perfis e a documentação do Swagger (o perfil no título de cada rota é conferido contra o `@Roles`/`@Public` real).
+- **E2E:** a aplicação inteira contra o MySQL, com o gateway substituído por um falso (`test/fake-gateway.ts`), sem chamadas à internet. Cobrem cadastro (o `role` do body é ignorado), 401 sem token, 403 para cliente em rota de admin, **404 quando um cliente tenta ver a transação de outro**, listagem filtrada pelo dono, `Idempotency-Key` (repetição devolve a mesma compra, chave reusada em outra compra é 422), auditoria (eventos gravados e 403 para cliente), webhook (aprovação, recusa, aviso repetido, assinatura inválida com 401), cancelamento, estorno, transições inválidas (409) e gateway fora do ar (502 com a transação registrada como `failed`).
 - A integração com o gateway real foi validada manualmente pelo Swagger, pelo Insomnia e por um roteiro que chamou todas as rotas em sucesso e erro.
 
 ## Decisões técnicas
@@ -273,7 +288,7 @@ Usei IA durante todo o desenvolvimento, apenas ferramentas da Anthropic, em trê
 - **Confirmação do pagamento:** a primeira versão dependia de um admin aprovar cada compra. Pedi uma alternativa automática; como o gateway de staging não envia webhooks, a IA propôs um endpoint de webhook assinado com HMAC e um simulador que faz o papel do gateway. Escolhi essa opção e decidi remover as rotas de aprovar e recusar do admin.
 - **Código, testes e documentação:** escritos pelo Claude Code a partir dos planos que eu aprovei.
 
-O motivo foi acelerar a entrega dentro do prazo, mantendo as decisões comigo. Parte do que a IA sugeriu ficou de fora por escolha minha, para manter o escopo do desafio: tabela `customers` separada, pedidos com vários itens, estorno parcial, refresh token e log de auditoria.
+O motivo foi acelerar a entrega dentro do prazo, mantendo as decisões comigo. Parte do que a IA sugeriu ficou de fora por escolha minha, para manter o escopo do desafio: tabela `customers` separada, pedidos com vários itens, estorno parcial e refresh token (o JWT de 1 hora atende ao escopo; seria o próximo passo, com rotação e revogação no logout).
 
 **Como revisei, validei e testei:**
 
