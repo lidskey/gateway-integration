@@ -9,16 +9,21 @@ import {
 } from 'class-validator';
 
 export class RegisterDto {
+  /** @example 'Ana Souza' */
   @IsString()
   @IsNotEmpty()
   @MaxLength(120)
   name: string;
 
+  /** @example 'ana@email.com' */
   @IsEmail()
   @MaxLength(180)
   email: string;
 
-  /** bcrypt só considera os primeiros 72 bytes. */
+  /**
+   * bcrypt só considera os primeiros 72 bytes.
+   * @example 'senha12345'
+   */
   @IsString()
   @MinLength(8)
   @MaxLength(72)
