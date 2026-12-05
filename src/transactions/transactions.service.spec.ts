@@ -9,6 +9,7 @@ import { Test } from '@nestjs/testing';
 import { CoursesService } from '../courses/courses.service.js';
 import { Course } from '../courses/entities/course.entity.js';
 import { GatewayClient, GatewayError } from '../gateway/gateway.client.js';
+import { PaymentSimulator } from '../gateway/payment-simulator.js';
 import { User } from '../users/entities/user.entity.js';
 import { Role } from '../users/enums/role.enum.js';
 import { UsersService } from '../users/users.service.js';
@@ -43,10 +44,12 @@ describe('TransactionsService', () => {
   const repo = {
     insert: vi.fn(),
     findById: vi.fn(),
+    findByGatewayPaymentId: vi.fn(),
     findPage: vi.fn(),
     updateIfStatus: vi.fn(),
   };
   const gateway = { createPayment: vi.fn(), runAction: vi.fn() };
+  const simulator = { schedule: vi.fn() };
   const users = { findOne: vi.fn() };
   const courses = { findOne: vi.fn() };
 
@@ -71,6 +74,7 @@ describe('TransactionsService', () => {
         { provide: UsersService, useValue: users },
         { provide: CoursesService, useValue: courses },
         { provide: GatewayClient, useValue: gateway },
+        { provide: PaymentSimulator, useValue: simulator },
       ],
     }).compile();
     service = moduleRef.get(TransactionsService);
@@ -181,6 +185,20 @@ describe('TransactionsService', () => {
       expect(tx.status).toBe(expected);
     });
 
+    it('pagamento pendente: agenda a confirmação automática', async () => {
+      await service.create(input);
+      expect(simulator.schedule).toHaveBeenCalledWith('payments_1');
+    });
+
+    it('pagamento já decidido pelo gateway: não agenda confirmação', async () => {
+      gateway.createPayment.mockResolvedValue({
+        id: 'payments_1',
+        status: 'approved',
+      });
+      await service.create(input);
+      expect(simulator.schedule).not.toHaveBeenCalled();
+    });
+
     it('gateway fora do ar: grava FAILED com o motivo e responde 502', async () => {
       gateway.createPayment.mockRejectedValue(
         new GatewayError('Gateway não respondeu a tempo'),
@@ -190,6 +208,7 @@ describe('TransactionsService', () => {
         BadGatewayException,
       );
       expect(repo.insert).toHaveBeenCalled();
+      expect(simulator.schedule).not.toHaveBeenCalled();
       expect(repo.updateIfStatus).toHaveBeenCalledWith(
         'tx-1',
         [TransactionStatus.PENDING],
@@ -213,22 +232,22 @@ describe('TransactionsService', () => {
       gatewayPaymentId = 'payments_1',
     ) => ({ id: 't-1', status, gatewayPaymentId }) as Transaction;
 
-    it('aprova transação pendente', async () => {
+    it('cancela transação pendente', async () => {
       repo.findById.mockResolvedValue(stored(TransactionStatus.PENDING));
       gateway.runAction.mockResolvedValue({
         id: 'payments_1',
-        status: 'approved',
+        status: 'cancelled',
       });
 
-      const tx = await service.runPaymentAction('t-1', 'approve');
+      const tx = await service.runPaymentAction('t-1', 'cancel');
 
-      expect(gateway.runAction).toHaveBeenCalledWith('payments_1', 'approve');
+      expect(gateway.runAction).toHaveBeenCalledWith('payments_1', 'cancel');
       expect(repo.updateIfStatus).toHaveBeenCalledWith(
         't-1',
         [TransactionStatus.PENDING],
-        { status: TransactionStatus.PAID },
+        { status: TransactionStatus.CANCELED },
       );
-      expect(tx.status).toBe(TransactionStatus.PAID);
+      expect(tx.status).toBe(TransactionStatus.CANCELED);
     });
 
     it('estorna transação paga', async () => {
@@ -243,9 +262,9 @@ describe('TransactionsService', () => {
 
     it.each([
       ['refund', TransactionStatus.PENDING],
-      ['approve', TransactionStatus.PAID],
+      ['refund', TransactionStatus.CANCELED],
+      ['cancel', TransactionStatus.PAID],
       ['cancel', TransactionStatus.FAILED],
-      ['decline', TransactionStatus.REFUNDED],
     ] as const)(
       'recusa %s em transação %s sem chamar o gateway',
       async (action, status) => {
@@ -260,7 +279,7 @@ describe('TransactionsService', () => {
     it('404 para transação inexistente', async () => {
       repo.findById.mockResolvedValue(null);
       await expect(
-        service.runPaymentAction('t-1', 'approve'),
+        service.runPaymentAction('t-1', 'cancel'),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
 
@@ -270,7 +289,7 @@ describe('TransactionsService', () => {
         new GatewayError('Gateway inacessível'),
       );
       await expect(
-        service.runPaymentAction('t-1', 'approve'),
+        service.runPaymentAction('t-1', 'cancel'),
       ).rejects.toBeInstanceOf(BadGatewayException);
       expect(repo.updateIfStatus).not.toHaveBeenCalled();
     });
@@ -282,7 +301,7 @@ describe('TransactionsService', () => {
         status: 'declined',
       });
       await expect(
-        service.runPaymentAction('t-1', 'approve'),
+        service.runPaymentAction('t-1', 'cancel'),
       ).rejects.toBeInstanceOf(BadGatewayException);
       expect(repo.updateIfStatus).not.toHaveBeenCalled();
     });
@@ -297,6 +316,69 @@ describe('TransactionsService', () => {
       await expect(
         service.runPaymentAction('t-1', 'cancel'),
       ).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    describe('applyWebhook', () => {
+      const stored = (status: TransactionStatus) =>
+        ({ id: 't-1', status, gatewayPaymentId: 'payments_1' }) as Transaction;
+
+      it.each([
+        ['approved', TransactionStatus.PAID],
+        ['declined', TransactionStatus.FAILED],
+      ] as const)('aviso %s muda pending para %s', async (status, expected) => {
+        repo.findByGatewayPaymentId.mockResolvedValue(
+          stored(TransactionStatus.PENDING),
+        );
+
+        const result = await service.applyWebhook('payments_1', status);
+
+        expect(repo.updateIfStatus).toHaveBeenCalledWith(
+          't-1',
+          [TransactionStatus.PENDING],
+          { status: expected },
+        );
+        expect(result).toMatchObject({
+          changed: true,
+          transaction: { status: expected },
+        });
+      });
+
+      it('aviso repetido não altera nada (idempotência)', async () => {
+        repo.findByGatewayPaymentId.mockResolvedValue(
+          stored(TransactionStatus.PAID),
+        );
+        const result = await service.applyWebhook('payments_1', 'approved');
+        expect(result.changed).toBe(false);
+        expect(repo.updateIfStatus).not.toHaveBeenCalled();
+      });
+
+      it('aviso simultâneo com o mesmo status também não é erro', async () => {
+        repo.findByGatewayPaymentId.mockResolvedValue(
+          stored(TransactionStatus.PENDING),
+        );
+        repo.updateIfStatus.mockResolvedValue(false);
+        repo.findById.mockResolvedValue(stored(TransactionStatus.PAID));
+        const result = await service.applyWebhook('payments_1', 'approved');
+        expect(result.changed).toBe(false);
+      });
+
+      it('409 para transação que já saiu de pending com outro status', async () => {
+        repo.findByGatewayPaymentId.mockResolvedValue(
+          stored(TransactionStatus.CANCELED),
+        );
+        repo.updateIfStatus.mockResolvedValue(false);
+        repo.findById.mockResolvedValue(stored(TransactionStatus.CANCELED));
+        await expect(
+          service.applyWebhook('payments_1', 'approved'),
+        ).rejects.toBeInstanceOf(ConflictException);
+      });
+
+      it('404 para pagamento desconhecido', async () => {
+        repo.findByGatewayPaymentId.mockResolvedValue(null);
+        await expect(
+          service.applyWebhook('payments_x', 'approved'),
+        ).rejects.toBeInstanceOf(NotFoundException);
+      });
     });
   });
 

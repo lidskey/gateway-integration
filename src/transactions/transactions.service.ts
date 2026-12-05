@@ -11,17 +11,23 @@ import { isMissingReferenceViolation } from '../common/database/mysql-errors.js'
 import { CoursesService } from '../courses/courses.service.js';
 import {
   GATEWAY_ACTION_STATUS,
-  GatewayAction,
   GatewayClient,
   GatewayError,
 } from '../gateway/gateway.client.js';
+import { PaymentSimulator } from '../gateway/payment-simulator.js';
 import { User } from '../users/entities/user.entity.js';
 import { Role } from '../users/enums/role.enum.js';
 import { UsersService } from '../users/users.service.js';
 import { Transaction } from './entities/transaction.entity.js';
 import { PaymentMethod } from './enums/payment-method.enum.js';
 import { TransactionStatus } from './enums/transaction-status.enum.js';
-import { PAYMENT_ACTIONS, statusFromGateway } from './payment-rules.js';
+import {
+  AdminPaymentAction,
+  PAYMENT_ACTIONS,
+  WEBHOOK_TRANSITIONS,
+  WebhookStatus,
+  statusFromGateway,
+} from './payment-rules.js';
 import { decodeCursor, encodeCursor } from './transactions.cursor.js';
 import {
   GatewayResultData,
@@ -41,6 +47,12 @@ export interface ListTransactionsInput extends TransactionFilter {
   cursor?: string;
 }
 
+export interface WebhookResult {
+  transaction: Transaction;
+  /** false quando o aviso repete um status já aplicado (idempotência). */
+  changed: boolean;
+}
+
 export interface TransactionPage {
   items: Transaction[];
   nextCursor: string | null;
@@ -55,6 +67,7 @@ export class TransactionsService {
     private readonly users: UsersService,
     private readonly courses: CoursesService,
     private readonly gateway: GatewayClient,
+    private readonly simulator: PaymentSimulator,
   ) {}
 
   async create(input: CreateTransactionInput): Promise<Transaction> {
@@ -107,11 +120,16 @@ export class TransactionsService {
       this.logger.log(
         `Transação ${transaction.id}: pagamento ${payment.id} criado, status ${status}`,
       );
-      return await this.applyGatewayResult(transaction, {
+      const result = await this.applyGatewayResult(transaction, {
         status,
         gatewayPaymentId: payment.id,
         pixCode: payment.pix_code ?? null,
       });
+      // A confirmação chega pelo webhook; em staging, o simulador a envia.
+      if (status === TransactionStatus.PENDING) {
+        this.simulator.schedule(payment.id);
+      }
+      return result;
     } catch (error) {
       if (!(error instanceof GatewayError)) throw error;
       this.logger.warn(
@@ -132,12 +150,48 @@ export class TransactionsService {
   }
 
   /**
-   * Ações do admin sobre o pagamento (aprovar, recusar, cancelar, estornar).
-   * Sem webhook no gateway, aprovar e recusar fazem o papel da confirmação.
+   * Aplica o aviso do gateway (webhook): approved → paid, declined → failed.
+   * Só uma transação pending muda. Um aviso repetido não altera nada, e o
+   * gateway recebe 200 para parar de reenviar.
    */
+  async applyWebhook(
+    paymentId: string,
+    gatewayStatus: WebhookStatus,
+  ): Promise<WebhookResult> {
+    const to = WEBHOOK_TRANSITIONS[gatewayStatus];
+    const transaction =
+      await this.transactions.findByGatewayPaymentId(paymentId);
+    if (!transaction) {
+      throw new NotFoundException(`Pagamento ${paymentId} não encontrado`);
+    }
+    if (transaction.status === to) return { transaction, changed: false };
+
+    const updated = await this.transactions.updateIfStatus(
+      transaction.id,
+      [TransactionStatus.PENDING],
+      { status: to },
+    );
+    if (!updated) {
+      // Outro aviso pode ter aplicado o mesmo status ao mesmo tempo.
+      const current = await this.transactions.findById(transaction.id);
+      if (current?.status === to) {
+        return { transaction: current, changed: false };
+      }
+      throw new ConflictException(
+        `Transação ${transaction.id} está ${current?.status ?? transaction.status}; o aviso ${gatewayStatus} foi ignorado`,
+      );
+    }
+    this.logger.log(
+      `Webhook: transação ${transaction.id}, pagamento ${paymentId}, ${transaction.status} → ${to}`,
+    );
+    transaction.status = to;
+    return { transaction, changed: true };
+  }
+
+  /** Ações do admin sobre o pagamento: cancelar e estornar. */
   async runPaymentAction(
     id: string,
-    action: GatewayAction,
+    action: AdminPaymentAction,
   ): Promise<Transaction> {
     const rule = PAYMENT_ACTIONS[action];
     const transaction = await this.transactions.findById(id);

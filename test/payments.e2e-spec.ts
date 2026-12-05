@@ -8,6 +8,7 @@ import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { Course } from '../src/courses/entities/course.entity.js';
 import { GatewayClient } from '../src/gateway/gateway.client.js';
+import { signWebhook } from '../src/gateway/webhook-signature.js';
 import { Transaction } from '../src/transactions/entities/transaction.entity.js';
 import { User } from '../src/users/entities/user.entity.js';
 import { Role } from '../src/users/enums/role.enum.js';
@@ -39,12 +40,25 @@ describe('Pagamentos com o gateway (e2e)', () => {
       .post(`/transactions/${id}/${action}`)
       .auth(token, { type: 'bearer' });
 
+  /** Envia o webhook como o gateway: corpo JSON assinado com o segredo. */
+  const webhook = (body: object, secret = process.env.WEBHOOK_SECRET ?? '') => {
+    const raw = JSON.stringify(body);
+    return http()
+      .post('/webhooks/gateway')
+      .set('Content-Type', 'application/json')
+      .set('x-gateway-signature', signWebhook(secret, raw))
+      .send(raw);
+  };
+
+  const getTx = (id: string) =>
+    http().get(`/transactions/${id}`).auth(customerToken, { type: 'bearer' });
+
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(GatewayClient)
       .useValue(gateway)
       .compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication({ rawBody: true });
     configureApp(app);
     await app.init();
     db = app.get(DataSource);
@@ -102,34 +116,84 @@ describe('Pagamentos com o gateway (e2e)', () => {
     expect(body.pixCode).toBeNull();
   });
 
-  it('admin aprova e depois estorna; estornar de novo é 409', async () => {
+  it('webhook approved: pending vira paid, e o aviso repetido não muda nada', async () => {
     const { body: tx } = await buy().expect(201);
 
-    const approved = await act(tx.id, 'approve').expect(200);
-    expect(approved.body.status).toBe('paid');
+    const first = await webhook({
+      paymentId: tx.gatewayPaymentId,
+      status: 'approved',
+    }).expect(200);
+    expect(first.body).toEqual({
+      transactionId: tx.id,
+      status: 'paid',
+      changed: true,
+    });
+    expect((await getTx(tx.id).expect(200)).body.status).toBe('paid');
+
+    const again = await webhook({
+      paymentId: tx.gatewayPaymentId,
+      status: 'approved',
+    }).expect(200);
+    expect(again.body).toMatchObject({ status: 'paid', changed: false });
+  });
+
+  it('webhook declined: pending vira failed', async () => {
+    const { body: tx } = await buy().expect(201);
+    const { body } = await webhook({
+      paymentId: tx.gatewayPaymentId,
+      status: 'declined',
+    }).expect(200);
+    expect(body.status).toBe('failed');
+  });
+
+  it('webhook com assinatura inválida ou ausente é 401 e nada muda', async () => {
+    const { body: tx } = await buy().expect(201);
+    const payload = { paymentId: tx.gatewayPaymentId, status: 'approved' };
+
+    await webhook(payload, 'segredo-errado').expect(401);
+    await http().post('/webhooks/gateway').send(payload).expect(401);
+    expect((await getTx(tx.id).expect(200)).body.status).toBe('pending');
+  });
+
+  it('webhook de pagamento desconhecido é 404; status inválido é 400', async () => {
+    await webhook({
+      paymentId: 'payments_naoexiste',
+      status: 'approved',
+    }).expect(404);
+    await webhook({ paymentId: 'payments_1', status: 'refunded' }).expect(400);
+  });
+
+  it('webhook approved depois de paga, admin estorna; estornar de novo é 409', async () => {
+    const { body: tx } = await buy().expect(201);
+    await webhook({
+      paymentId: tx.gatewayPaymentId,
+      status: 'approved',
+    }).expect(200);
 
     const refunded = await act(tx.id, 'refund').expect(200);
     expect(refunded.body.status).toBe('refunded');
-
     await act(tx.id, 'refund').expect(409);
   });
 
-  it('admin cancela pendente; aprovar depois de cancelada é 409', async () => {
+  it('admin cancela pendente; webhook approved depois é 409', async () => {
     const { body: tx } = await buy().expect(201);
     const canceled = await act(tx.id, 'cancel').expect(200);
     expect(canceled.body.status).toBe('canceled');
-    await act(tx.id, 'approve').expect(409);
+    await webhook({
+      paymentId: tx.gatewayPaymentId,
+      status: 'approved',
+    }).expect(409);
   });
 
-  it('admin recusa pendente', async () => {
+  it('rotas de aprovar e recusar do admin não existem mais (404)', async () => {
     const { body: tx } = await buy().expect(201);
-    const declined = await act(tx.id, 'decline').expect(200);
-    expect(declined.body.status).toBe('failed');
+    await act(tx.id, 'approve').expect(404);
+    await act(tx.id, 'decline').expect(404);
   });
 
-  it('cliente não pode aprovar o próprio pagamento (403)', async () => {
+  it('cliente não pode cancelar nem estornar (403)', async () => {
     const { body: tx } = await buy().expect(201);
-    await act(tx.id, 'approve', customerToken).expect(403);
+    await act(tx.id, 'cancel', customerToken).expect(403);
   });
 
   it('gateway fora do ar: 502 e a transação fica registrada como failed', async () => {
@@ -149,6 +213,6 @@ describe('Pagamentos com o gateway (e2e)', () => {
   });
 
   it('ação em transação inexistente é 404', async () => {
-    await act('00000000-0000-4000-8000-000000000000', 'approve').expect(404);
+    await act('00000000-0000-4000-8000-000000000000', 'cancel').expect(404);
   });
 });

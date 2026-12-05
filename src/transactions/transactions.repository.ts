@@ -58,6 +58,12 @@ export class TransactionsRepository {
     return this.repo.findOneBy(userId === undefined ? { id } : { id, userId });
   }
 
+  findByGatewayPaymentId(
+    gatewayPaymentId: string,
+  ): Promise<Transaction | null> {
+    return this.repo.findOneBy({ gatewayPaymentId });
+  }
+
   /** Mais recentes primeiro; traz até `limit` itens após o cursor. */
   findPage(
     filter: TransactionFilter,

@@ -14,7 +14,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { User } from '../users/entities/user.entity.js';
 import { Role } from '../users/enums/role.enum.js';
-import { GatewayAction } from '../gateway/gateway.client.js';
+import { AdminPaymentAction } from './payment-rules.js';
 import { CreateTransactionDto } from './dto/create-transaction.dto.js';
 import { ListTransactionsQueryDto } from './dto/list-transactions-query.dto.js';
 import {
@@ -111,51 +111,8 @@ export class TransactionsController {
     );
   }
 
-  // Ações do admin sobre o pagamento. Sem webhook no gateway, aprovar e
-  // recusar fazem o papel da confirmação do pagamento.
-
-  /** PENDING → PAID. */
-  @ApiErrors({
-    400: 'Validation failed (uuid is expected)',
-    401: true,
-    404: 'Transação não encontrada',
-    409: 'Não é possível aprovar uma transação com status paid',
-    502: 'Não foi possível aprovar o pagamento no gateway; nada foi alterado',
-  })
-  @ApiOperation({
-    summary: '[ADMIN] Aprovar pagamento',
-    description:
-      'pending → paid. Substitui o webhook de confirmação, que o gateway não oferece. 409 se a transação não estiver pending.',
-  })
-  @Post(':id/approve')
-  @Roles(Role.ADMIN)
-  @HttpCode(200)
-  approve(
-    @Param('id', ParseUUIDPipe) id: string,
-  ): Promise<TransactionResponseDto> {
-    return this.runAction(id, 'approve');
-  }
-
-  /** PENDING → FAILED. */
-  @ApiErrors({
-    400: 'Validation failed (uuid is expected)',
-    401: true,
-    404: 'Transação não encontrada',
-    409: 'Não é possível recusar uma transação com status paid',
-    502: 'Não foi possível recusar o pagamento no gateway; nada foi alterado',
-  })
-  @ApiOperation({
-    summary: '[ADMIN] Recusar pagamento',
-    description: 'pending → failed. 409 se a transação não estiver pending.',
-  })
-  @Post(':id/decline')
-  @Roles(Role.ADMIN)
-  @HttpCode(200)
-  decline(
-    @Param('id', ParseUUIDPipe) id: string,
-  ): Promise<TransactionResponseDto> {
-    return this.runAction(id, 'decline');
-  }
+  // Ações do admin sobre o pagamento. Aprovar e recusar não estão aqui:
+  // chegam pelo webhook do gateway (POST /webhooks/gateway).
 
   /** PENDING → CANCELED. */
   @ApiErrors({
@@ -201,7 +158,7 @@ export class TransactionsController {
 
   private async runAction(
     id: string,
-    action: GatewayAction,
+    action: AdminPaymentAction,
   ): Promise<TransactionResponseDto> {
     return TransactionResponseDto.from(
       await this.transactionsService.runPaymentAction(id, action),
