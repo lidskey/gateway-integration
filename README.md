@@ -127,7 +127,7 @@ Também há uma coleção do **Insomnia** com 41 requisições em `docs_tests/in
 | `GET /courses`, `GET /courses/:id` | Público | Catálogo |
 | `POST /courses`, `PATCH /courses/:id` | ADMIN | Cria e edita cursos |
 | `GET /users`, `GET/PATCH/DELETE /users/:id` | ADMIN | Gestão de usuários |
-| `POST /transactions` | CUSTOMER | Compra um curso (cria o pagamento no gateway) |
+| `POST /transactions` | CUSTOMER | Compra um curso (cria o pagamento no gateway); aceita o header `Idempotency-Key` |
 | `GET /transactions` | CUSTOMER, ADMIN | Lista com filtros (`status`, `paymentMethod`, `courseId`, `userId`) e paginação por cursor |
 | `GET /transactions/:id` | CUSTOMER, ADMIN | Detalhe de uma transação |
 | `POST /transactions/:id/cancel` | ADMIN | `pending` → `canceled` |
@@ -187,6 +187,17 @@ Toda compra (`POST /transactions`) gera um pagamento no gateway [juntosefaz](htt
 
 Se o gateway falhar (fora do ar, timeout, erro), a API responde **502** com o `transactionId`. A transação fica registrada como `failed`, com o motivo em `failureReason`, e o cliente pode fazer uma nova compra. A criação do pagamento **não é repetida automaticamente**: o gateway não tem chave de idempotência, então repetir o pedido poderia criar um pagamento duplicado.
 
+### Idempotência da compra
+
+Se o cliente não recebe a resposta (rede caiu, timeout) e tenta de novo, não pode ser cobrado duas vezes. Por isso `POST /transactions` aceita o header **`Idempotency-Key`** (até 64 caracteres, por exemplo um UUID gerado pelo cliente):
+
+- **Primeira vez:** cria a compra normalmente (201) e grava a chave na transação.
+- **Mesma chave e mesma compra:** devolve a transação original com **200** e o header `Idempotent-Replayed: true`, sem chamar o gateway.
+- **Mesma chave em outra compra** (outro curso, método ou parcelas): **422**.
+- **Original ainda esperando o gateway:** **409**; basta tentar de novo em instantes.
+
+A chave é única por cliente (índice único em `user_id` + `idempotency_key`). Se dois pedidos com a mesma chave chegam juntos, o banco deixa só um gravar, antes de qualquer chamada ao gateway, e o outro recebe a compra original. Uma compra que falhou no gateway é devolvida como está (`failed`); para tentar de novo, o cliente usa uma chave nova.
+
 ### Confirmação automática por webhook
 
 Num gateway de produção, quando o cliente paga o Pix o gateway avisa a loja por um webhook. A API tem esse endpoint:
@@ -231,7 +242,7 @@ npm run test:cov    # cobertura
 ```
 
 - **Unitários:** regras de transação e de status, webhook (transições e idempotência), assinatura HMAC, simulador de pagamento, cliente do gateway (conversão de valores, erros, timeout, logs sem token), guard de perfis e a documentação do Swagger (o perfil no título de cada rota é conferido contra o `@Roles`/`@Public` real).
-- **E2E:** a aplicação inteira contra o MySQL, com o gateway substituído por um falso (`test/fake-gateway.ts`), sem chamadas à internet. Cobrem cadastro (o `role` do body é ignorado), 401 sem token, 403 para cliente em rota de admin, **404 quando um cliente tenta ver a transação de outro**, listagem filtrada pelo dono, webhook (aprovação, recusa, aviso repetido, assinatura inválida com 401), cancelamento, estorno, transições inválidas (409) e gateway fora do ar (502 com a transação registrada como `failed`).
+- **E2E:** a aplicação inteira contra o MySQL, com o gateway substituído por um falso (`test/fake-gateway.ts`), sem chamadas à internet. Cobrem cadastro (o `role` do body é ignorado), 401 sem token, 403 para cliente em rota de admin, **404 quando um cliente tenta ver a transação de outro**, listagem filtrada pelo dono, `Idempotency-Key` (repetição devolve a mesma compra, chave reusada em outra compra é 422), webhook (aprovação, recusa, aviso repetido, assinatura inválida com 401), cancelamento, estorno, transições inválidas (409) e gateway fora do ar (502 com a transação registrada como `failed`).
 - A integração com o gateway real foi validada manualmente pelo Swagger, pelo Insomnia e por um roteiro que chamou todas as rotas em sucesso e erro.
 
 ## Decisões técnicas
@@ -240,6 +251,7 @@ npm run test:cov    # cobertura
 - **Regras de transição na API.** O gateway aceita qualquer ação em qualquer ordem; a API só permite as transições válidas (409 nas demais) e grava a mudança com uma atualização condicional ao status atual, para que duas ações simultâneas não se sobrescrevam.
 - **Falha do gateway não perde a compra.** A transação é gravada antes da chamada externa (fora de transação do banco). Se o gateway falhar, ela fica `failed` com o motivo, e a API responde 502 com o `transactionId`.
 - **Sem novas tentativas automáticas.** O gateway não tem chave de idempotência; repetir um `POST /payments` poderia gerar cobrança duplicada.
+- **Idempotência na borda da API.** Como o gateway não oferece chave de idempotência, ela fica na API: o header `Idempotency-Key` com índice único no banco garante que um reenvio do cliente nunca crie um segundo pagamento.
 - **Dono sempre do token.** O comprador nunca vem do body ou da URL. Recurso de outra pessoa responde 404 (e não 403), para não revelar que ele existe.
 - **Logs da integração.** Cada chamada ao gateway registra rota, status HTTP, id do pagamento e duração; falhas saem como `WARN`. O token nunca é registrado. Com `LOG_FORMAT=json` no `.env`, cada log vira uma linha JSON (`level`, `timestamp`, `context`, `message` e `traceId`, que liga todas as linhas da mesma requisição), pronta para ferramentas de log. Sem a variável, os logs saem em texto colorido, mais legível no desenvolvimento.
 
@@ -261,7 +273,7 @@ Usei IA durante todo o desenvolvimento, apenas ferramentas da Anthropic, em trê
 - **Confirmação do pagamento:** a primeira versão dependia de um admin aprovar cada compra. Pedi uma alternativa automática; como o gateway de staging não envia webhooks, a IA propôs um endpoint de webhook assinado com HMAC e um simulador que faz o papel do gateway. Escolhi essa opção e decidi remover as rotas de aprovar e recusar do admin.
 - **Código, testes e documentação:** escritos pelo Claude Code a partir dos planos que eu aprovei.
 
-O motivo foi acelerar a entrega dentro do prazo, mantendo as decisões comigo. Parte do que a IA sugeriu ficou de fora por escolha minha, para manter o escopo do desafio: tabela `customers` separada, pedidos com vários itens, chave de idempotência, estorno parcial, refresh token e log de auditoria.
+O motivo foi acelerar a entrega dentro do prazo, mantendo as decisões comigo. Parte do que a IA sugeriu ficou de fora por escolha minha, para manter o escopo do desafio: tabela `customers` separada, pedidos com vários itens, estorno parcial, refresh token e log de auditoria.
 
 **Como revisei, validei e testei:**
 
