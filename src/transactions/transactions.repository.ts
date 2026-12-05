@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Transaction } from './entities/transaction.entity.js';
 import { PaymentMethod } from './enums/payment-method.enum.js';
 import { TransactionStatus } from './enums/transaction-status.enum.js';
@@ -15,6 +15,11 @@ export type CreateTransactionData = Pick<
   | 'status'
   | 'paymentMethod'
   | 'installments'
+  | 'idempotencyKey'
+>;
+
+export type GatewayResultData = Partial<
+  Pick<Transaction, 'status' | 'gatewayPaymentId' | 'pixCode' | 'failureReason'>
 >;
 
 export interface TransactionFilter {
@@ -35,9 +40,36 @@ export class TransactionsRepository {
     return this.repo.save(this.repo.create(data));
   }
 
+  /**
+   * Atualiza só se a transação ainda estiver num dos status `from`. Assim,
+   * duas ações simultâneas sobre a mesma transação não se sobrescrevem.
+   * Devolve false se o status já tinha mudado.
+   */
+  async updateIfStatus(
+    id: string,
+    from: TransactionStatus[],
+    data: GatewayResultData,
+  ): Promise<boolean> {
+    const result = await this.repo.update({ id, status: In(from) }, data);
+    return (result.affected ?? 0) > 0;
+  }
+
   /** Com `userId`, só encontra a transação se ela for desse usuário. */
   findById(id: string, userId?: number): Promise<Transaction | null> {
     return this.repo.findOneBy(userId === undefined ? { id } : { id, userId });
+  }
+
+  findByIdempotencyKey(
+    userId: number,
+    idempotencyKey: string,
+  ): Promise<Transaction | null> {
+    return this.repo.findOneBy({ userId, idempotencyKey });
+  }
+
+  findByGatewayPaymentId(
+    gatewayPaymentId: string,
+  ): Promise<Transaction | null> {
+    return this.repo.findOneBy({ gatewayPaymentId });
   }
 
   /** Mais recentes primeiro; traz até `limit` itens após o cursor. */

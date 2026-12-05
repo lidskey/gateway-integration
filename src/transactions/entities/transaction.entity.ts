@@ -17,6 +17,8 @@ import { TransactionStatus } from '../enums/transaction-status.enum.js';
 @Index(['createdAt', 'id'])
 @Index(['userId', 'createdAt'])
 @Index(['courseId', 'createdAt'])
+// A mesma chave de idempotência só vale uma vez por comprador.
+@Index(['userId', 'idempotencyKey'], { unique: true })
 export class Transaction {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -55,6 +57,38 @@ export class Transaction {
 
   @Column({ type: 'tinyint', unsigned: true, default: 1 })
   installments: number;
+
+  /** Id do pagamento no gateway; null se a chamada ao gateway falhou. */
+  @Column({
+    name: 'gateway_payment_id',
+    type: 'varchar',
+    length: 64,
+    nullable: true,
+    unique: true,
+  })
+  gatewayPaymentId: string | null;
+
+  /** Header Idempotency-Key da compra: repetir o pedido devolve esta transação. */
+  @Column({
+    name: 'idempotency_key',
+    type: 'varchar',
+    length: 64,
+    nullable: true,
+  })
+  idempotencyKey: string | null;
+
+  /** Código Pix devolvido pelo gateway (só para pagamentos Pix). */
+  @Column({ name: 'pix_code', type: 'varchar', length: 255, nullable: true })
+  pixCode: string | null;
+
+  /** Por que a transação falhou (ex.: gateway fora do ar). */
+  @Column({
+    name: 'failure_reason',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
+  failureReason: string | null;
 
   // Precisão de milissegundos: é o que o Date do JavaScript preserva,
   // e a paginação por cursor compara esse valor.

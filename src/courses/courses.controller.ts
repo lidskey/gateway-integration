@@ -8,7 +8,8 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth } from '@nestjs/swagger';
+import { ApiErrors } from '../common/swagger/api-errors.decorator.js';
+import { ApiOperation } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { Role } from '../users/enums/role.enum.js';
@@ -22,14 +23,17 @@ import { UpdateCourseDto } from './dto/update-course.dto.js';
 export class CoursesController {
   constructor(private readonly coursesService: CoursesService) {}
 
+  @ApiErrors({ 400: 'priceCents must be an integer number', 401: true })
+  @ApiOperation({ summary: '[ADMIN] Criar curso' })
   @Post()
-  @ApiBearerAuth()
   @Roles(Role.ADMIN)
   async create(@Body() dto: CreateCourseDto): Promise<CourseResponseDto> {
     return CourseResponseDto.from(await this.coursesService.create(dto));
   }
 
   /** Catálogo: público. */
+  @ApiErrors({ 400: 'active must be a boolean value' })
+  @ApiOperation({ summary: '[Público] Listar cursos' })
   @Get()
   @Public()
   async findAll(
@@ -40,6 +44,11 @@ export class CoursesController {
     );
   }
 
+  @ApiErrors({
+    400: 'Validation failed (numeric string is expected)',
+    404: 'Curso 99 não encontrado',
+  })
+  @ApiOperation({ summary: '[Público] Ver curso' })
   @Get(':id')
   @Public()
   async findOne(
@@ -49,8 +58,16 @@ export class CoursesController {
   }
 
   /** Para tirar um curso de venda use { "active": false }. */
+  @ApiErrors({
+    400: 'priceCents must not be less than 0',
+    401: true,
+    404: 'Curso 99 não encontrado',
+  })
+  @ApiOperation({
+    summary: '[ADMIN] Editar curso',
+    description: 'Para tirar um curso de venda, envie `{ "active": false }`.',
+  })
   @Patch(':id')
-  @ApiBearerAuth()
   @Roles(Role.ADMIN)
   async update(
     @Param('id', ParseIntPipe) id: number,
