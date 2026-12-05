@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtSignOptions } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { AuditModule } from '../audit/audit.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
@@ -20,6 +21,7 @@ function jwtSecret(config: ConfigService): string {
 
 @Module({
   imports: [
+    AuditModule,
     UsersModule,
     // Limite de tentativas por IP em /auth (login e cadastro), contra força
     // bruta de senha. Aplicado pelo ThrottlerGuard no AuthController.

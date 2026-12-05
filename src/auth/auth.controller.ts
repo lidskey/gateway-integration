@@ -1,4 +1,11 @@
-import { Body, Controller, HttpCode, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  Ip,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { ApiErrors } from '../common/swagger/api-errors.decorator.js';
 import { ApiOperation } from '@nestjs/swagger';
@@ -30,8 +37,11 @@ export class AuthController {
       'Cria um CUSTOMER (um `role` no body é ignorado) e já devolve o token de acesso.',
   })
   @Post('register')
-  register(@Body() dto: RegisterDto): Promise<RegisterResponseDto> {
-    return this.authService.register(dto);
+  register(
+    @Body() dto: RegisterDto,
+    @Ip() ip: string,
+  ): Promise<RegisterResponseDto> {
+    return this.authService.register(dto, ip);
   }
 
   // 200, não 201: o login não cria um recurso.
@@ -46,7 +56,10 @@ export class AuthController {
   })
   @Post('login')
   @HttpCode(200)
-  login(@Body() dto: LoginDto): Promise<AccessTokenResponseDto> {
-    return this.authService.login(dto);
+  login(
+    @Body() dto: LoginDto,
+    @Ip() ip: string,
+  ): Promise<AccessTokenResponseDto> {
+    return this.authService.login(dto, ip);
   }
 }

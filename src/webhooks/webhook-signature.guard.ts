@@ -6,6 +6,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { AuditAction } from '../audit/audit-action.enum.js';
+import { AuditService } from '../audit/audit.service.js';
 import {
   WEBHOOK_SIGNATURE_HEADER,
   isValidWebhookSignature,
@@ -14,6 +16,7 @@ import {
 interface WebhookRequest {
   headers: Record<string, string | string[] | undefined>;
   rawBody?: Buffer;
+  ip?: string;
 }
 
 /**
@@ -26,11 +29,14 @@ export class WebhookSignatureGuard implements CanActivate {
   private readonly logger = new Logger(WebhookSignatureGuard.name);
   private readonly secret: string;
 
-  constructor(config: ConfigService) {
+  constructor(
+    config: ConfigService,
+    private readonly audit: AuditService,
+  ) {
     this.secret = config.get<string>('WEBHOOK_SECRET') ?? '';
   }
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<WebhookRequest>();
     const signature = request.headers[WEBHOOK_SIGNATURE_HEADER];
     if (!this.secret) {
@@ -42,6 +48,13 @@ export class WebhookSignatureGuard implements CanActivate {
       !request.rawBody ||
       !isValidWebhookSignature(this.secret, request.rawBody, signature)
     ) {
+      await this.audit.record({
+        action: AuditAction.WEBHOOK_REJECTED,
+        ip: request.ip,
+        metadata: {
+          reason: signature ? 'assinatura inválida' : 'sem assinatura',
+        },
+      });
       throw new UnauthorizedException('Assinatura do webhook inválida');
     }
     return true;

@@ -11,6 +11,8 @@ import {
   isMissingReferenceViolation,
   isUniqueViolation,
 } from '../common/database/mysql-errors.js';
+import { AuditAction } from '../audit/audit-action.enum.js';
+import { AuditService } from '../audit/audit.service.js';
 import { CoursesService } from '../courses/courses.service.js';
 import {
   GATEWAY_ACTION_STATUS,
@@ -79,6 +81,7 @@ export class TransactionsService {
     private readonly courses: CoursesService,
     private readonly gateway: GatewayClient,
     private readonly simulator: PaymentSimulator,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -254,6 +257,12 @@ export class TransactionsService {
     this.logger.log(
       `Webhook: transação ${transaction.id}, pagamento ${paymentId}, ${transaction.status} → ${to}`,
     );
+    await this.audit.record({
+      action: AuditAction.WEBHOOK_APPLIED,
+      resourceType: 'transaction',
+      resourceId: transaction.id,
+      metadata: { paymentId, gatewayStatus, from: transaction.status, to },
+    });
     transaction.status = to;
     return { transaction, changed: true };
   }
@@ -262,6 +271,8 @@ export class TransactionsService {
   async runPaymentAction(
     id: string,
     action: AdminPaymentAction,
+    actor?: User,
+    ip?: string,
   ): Promise<Transaction> {
     const rule = PAYMENT_ACTIONS[action];
     const transaction = await this.transactions.findById(id);
@@ -311,6 +322,21 @@ export class TransactionsService {
     this.logger.log(
       `Transação ${id}: ${action} no pagamento ${transaction.gatewayPaymentId}, ${transaction.status} → ${rule.to}`,
     );
+    await this.audit.record({
+      action:
+        action === 'cancel'
+          ? AuditAction.TRANSACTION_CANCELED
+          : AuditAction.TRANSACTION_REFUNDED,
+      actor,
+      resourceType: 'transaction',
+      resourceId: id,
+      ip,
+      metadata: {
+        paymentId: transaction.gatewayPaymentId,
+        from: transaction.status,
+        to: rule.to,
+      },
+    });
     transaction.status = rule.to;
     return transaction;
   }

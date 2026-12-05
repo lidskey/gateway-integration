@@ -219,6 +219,44 @@ describe('Pagamentos com o gateway (e2e)', () => {
     await buy().set('Idempotency-Key', 'chave com espaço').expect(400);
   });
 
+  it('auditoria: admin vê estorno e webhook recusado; cliente não acessa (403)', async () => {
+    const { body: tx } = await buy().expect(201);
+    await webhook({
+      paymentId: tx.gatewayPaymentId,
+      status: 'approved',
+    }).expect(200);
+    await act(tx.id, 'refund').expect(200);
+    await webhook(
+      { paymentId: tx.gatewayPaymentId, status: 'approved' },
+      'segredo-errado',
+    ).expect(401);
+
+    const logs = await http()
+      .get('/audit-logs?limit=100')
+      .auth(adminToken, { type: 'bearer' })
+      .expect(200);
+    const all = logs.body.data as {
+      action: string;
+      resourceId: string | null;
+    }[];
+    expect(
+      all.filter((log) => log.resourceId === tx.id).map((log) => log.action),
+    ).toEqual(['TRANSACTION_REFUNDED', 'WEBHOOK_APPLIED']);
+    expect(all.map((log) => log.action)).toContain('WEBHOOK_REJECTED');
+
+    const filtered = await http()
+      .get('/audit-logs?action=LOGIN_SUCCESS&limit=1')
+      .auth(adminToken, { type: 'bearer' })
+      .expect(200);
+    expect(filtered.body.data[0].action).toBe('LOGIN_SUCCESS');
+    expect(filtered.body.nextBeforeId).toEqual(expect.any(String));
+
+    await http()
+      .get('/audit-logs')
+      .auth(customerToken, { type: 'bearer' })
+      .expect(403);
+  });
+
   it('gateway fora do ar: 502 e a transação fica registrada como failed', async () => {
     gateway.failNext = true;
     const res = await buy().expect(502);

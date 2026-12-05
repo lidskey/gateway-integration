@@ -5,6 +5,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  Ip,
   Param,
   ParseUUIDPipe,
   Post,
@@ -167,8 +168,10 @@ export class TransactionsController {
   @HttpCode(200)
   cancel(
     @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() admin: User,
+    @Ip() ip: string,
   ): Promise<TransactionResponseDto> {
-    return this.runAction(id, 'cancel');
+    return this.runAction(id, 'cancel', admin, ip);
   }
 
   /** PAID → REFUNDED. */
@@ -188,16 +191,20 @@ export class TransactionsController {
   @HttpCode(200)
   refund(
     @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() admin: User,
+    @Ip() ip: string,
   ): Promise<TransactionResponseDto> {
-    return this.runAction(id, 'refund');
+    return this.runAction(id, 'refund', admin, ip);
   }
 
   private async runAction(
     id: string,
     action: AdminPaymentAction,
+    admin: User,
+    ip: string,
   ): Promise<TransactionResponseDto> {
     return TransactionResponseDto.from(
-      await this.transactionsService.runPaymentAction(id, action),
+      await this.transactionsService.runPaymentAction(id, action, admin, ip),
     );
   }
 }

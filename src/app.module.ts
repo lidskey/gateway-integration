@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { createObserveModule } from '@nestjs/observe';
 import type { DataSourceOptions } from 'typeorm';
+import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import databaseConfig from './config/database.config.js';
 import { CoursesModule } from './courses/courses.module.js';
@@ -40,6 +41,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     CoursesModule,
     TransactionsModule,
     WebhooksModule,
+    AuditModule,
   ],
 })
 export class AppModule {}

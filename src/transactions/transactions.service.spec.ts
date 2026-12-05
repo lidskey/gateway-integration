@@ -6,6 +6,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { AuditService } from '../audit/audit.service.js';
 import { QueryFailedError } from 'typeorm';
 import { CoursesService } from '../courses/courses.service.js';
 import { Course } from '../courses/entities/course.entity.js';
@@ -52,6 +53,7 @@ describe('TransactionsService', () => {
   };
   const gateway = { createPayment: vi.fn(), runAction: vi.fn() };
   const simulator = { schedule: vi.fn() };
+  const audit = { record: vi.fn() };
   const users = { findOne: vi.fn() };
   const courses = { findOne: vi.fn() };
 
@@ -77,6 +79,7 @@ describe('TransactionsService', () => {
         { provide: CoursesService, useValue: courses },
         { provide: GatewayClient, useValue: gateway },
         { provide: PaymentSimulator, useValue: simulator },
+        { provide: AuditService, useValue: audit },
       ],
     }).compile();
     service = moduleRef.get(TransactionsService);
@@ -253,14 +256,22 @@ describe('TransactionsService', () => {
       expect(tx.status).toBe(TransactionStatus.CANCELED);
     });
 
-    it('estorna transação paga', async () => {
+    it('estorna transação paga e registra na auditoria quem estornou', async () => {
       repo.findById.mockResolvedValue(stored(TransactionStatus.PAID));
       gateway.runAction.mockResolvedValue({
         id: 'payments_1',
         status: 'refunded',
       });
-      const tx = await service.runPaymentAction('t-1', 'refund');
+      const tx = await service.runPaymentAction('t-1', 'refund', admin, '::1');
       expect(tx.status).toBe(TransactionStatus.REFUNDED);
+      expect(audit.record).toHaveBeenCalledWith({
+        action: 'TRANSACTION_REFUNDED',
+        actor: admin,
+        resourceType: 'transaction',
+        resourceId: 't-1',
+        ip: '::1',
+        metadata: { paymentId: 'payments_1', from: 'paid', to: 'refunded' },
+      });
     });
 
     it.each([
@@ -433,6 +444,12 @@ describe('TransactionsService', () => {
           changed: true,
           transaction: { status: expected },
         });
+        expect(audit.record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'WEBHOOK_APPLIED',
+            resourceId: 't-1',
+          }),
+        );
       });
 
       it('aviso repetido não altera nada (idempotência)', async () => {
