@@ -22,7 +22,8 @@ Projeto desenvolvido para o desafio técnico de Desenvolvedor Back-end Júnior d
 | Camada | Escolha |
 |---|---|
 | Linguagem e framework | TypeScript, Node.js 22, NestJS 12 (ESM) |
-| Banco de dados | MySQL 8.4 (Docker Compose), TypeORM com migrations |
+| Banco de dados | MySQL 8.4, TypeORM com migrations |
+| Infraestrutura | Docker e Docker Compose (MySQL e, opcionalmente, a própria API) |
 | Autenticação | JWT (`@nestjs/jwt`), senhas com bcrypt (`bcryptjs`) |
 | Validação | `class-validator` com `ValidationPipe` global (rejeita campos desconhecidos) |
 | Documentação | Swagger/OpenAPI (`@nestjs/swagger`) em `/docs` |
@@ -90,6 +91,17 @@ npm run start:dev
 A API sobe em `http://localhost:3000`. Para conferir: `curl http://localhost:3000/health` deve responder `{"status":"ok","database":"up"}`.
 
 O catálogo começa vazio: crie um curso como admin (`POST /courses`) antes de testar uma compra.
+
+### Alternativa: tudo em Docker
+
+Com o `.env` preenchido (passo 2), a API também roda em container, junto com o MySQL:
+
+```bash
+docker compose --profile app up -d --build             # sobe MySQL e API; as migrations rodam na subida
+docker compose exec api node dist/database/seed-admin.js  # cria o primeiro admin
+```
+
+A API fica em `http://localhost:3000` (para usar outra porta: `API_PORT=8080 docker compose --profile app up -d --build`). Sem o `--profile app`, o Compose sobe só o MySQL, como no passo 3.
 
 ## Testando a API (Swagger)
 
