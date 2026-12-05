@@ -234,21 +234,22 @@ npm run test:cov    # cobertura
 
 ## Uso de IA
 
-Usei IA durante o desenvolvimento, apenas ferramentas da Anthropic:
+Usei IA durante todo o desenvolvimento, apenas ferramentas da Anthropic, em três frentes:
 
-| Ferramenta | Etapa | Uso |
+| Ferramenta | Quando | Uso |
 |---|---|---|
-| **Claude** (chat, claude.ai) | Planejamento | Pesquisa sobre boas práticas de autenticação e escrita do prompt com os requisitos de autenticação e perfis (`src/docs/specs/auth-rbac.md`). |
-| **Claude Code** (terminal) | Implementação, testes e documentação | Análise do projeto e da documentação do gateway, planos de implementação, código, testes, Swagger, README e coleção do Insomnia. |
+| **Claude** (chat, claude.ai) | Planejamento, antes e durante o código | Análise do enunciado, escolha do domínio, modelagem inicial das tabelas, ajuda com a conexão do MySQL em Docker no DBeaver, leitura da documentação do gateway, pesquisa sobre controle de acesso segundo LGPD e PCI DSS, e escrita do prompt de autenticação (`src/docs/specs/auth-rbac.md`) e das regras do `CLAUDE.md`. |
+| **Claude Code** (terminal), 03/12 | Base do projeto | Criação do projeto NestJS com TypeORM e MySQL (Docker Compose), organização em módulos (`users`, `courses`, `transactions`, `health`), migration inicial, listagem de transações com paginação e primeiros testes. |
+| **Claude Code** (terminal), 04/12 | Funcionalidades, testes e documentação | Autenticação e perfis, integração com o gateway, Swagger, testes, README, coleção do Insomnia e bônus (limite de tentativas, logs em JSON e Docker). |
 
 **O que foi feito com ajuda de IA e por quê:**
 
-- **Autenticação e perfis** (módulo `auth`, migration e seed do admin): parti de uma especificação mais ampla e a reduzi para a versão simples atual, adequada ao escopo do desafio.
-- **Integração com o gateway** (módulo `gateway` e fluxo em `transactions`): a IA leu a documentação do gateway e testou a API de staging antes de propor o fluxo.
-- **Testes automatizados, documentação Swagger, README e coleção do Insomnia.**
-- O módulo inicial de transações (cursos, usuários, transações com paginação) foi escrito antes dessas etapas.
+- **Planejamento:** pedi ao Claude que analisasse o desafio e sugerisse o domínio e as tabelas. Ele recomendou uma loja de produtos digitais, para concentrar o esforço no pagamento; escolhi uma **loja de cursos**.
+- **Autenticação e perfis:** pesquisei com o Claude o que a LGPD e o PCI DSS pedem sobre acesso a dados de clientes. A primeira proposta tinha quatro perfis, refresh token, auditoria e endpoints de LGPD. Pedi duas simplificações até chegar à versão atual: só `CUSTOMER` e `ADMIN`, JWT de 1 hora, admin criado por seed e a regra de que o cliente só vê os próprios dados.
+- **Integração com o gateway:** o Claude leu a documentação do gateway e mostrou que ele é simulado e não guarda estado. Por isso o banco da API é a fonte da verdade. O Claude Code testou a API de staging antes de propor o fluxo.
+- **Código, testes e documentação:** escritos pelo Claude Code a partir dos planos que eu aprovei.
 
-O motivo foi acelerar a entrega dentro do prazo, mantendo as decisões comigo.
+O motivo foi acelerar a entrega dentro do prazo, mantendo as decisões comigo. Parte do que a IA sugeriu ficou de fora por escolha minha, para manter o escopo do desafio: tabela `customers` separada, pedidos com vários itens, chave de idempotência, estorno parcial, refresh token e log de auditoria.
 
 **Como revisei, validei e testei:**
 
