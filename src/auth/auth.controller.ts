@@ -1,4 +1,5 @@
-import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import { ApiErrors } from '../common/swagger/api-errors.decorator.js';
 import { ApiOperation } from '@nestjs/swagger';
 import { AuthService } from './auth.service.js';
@@ -9,6 +10,7 @@ import { RegisterResponseDto } from './dto/register-response.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 
 @Public()
+@UseGuards(ThrottlerGuard)
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -20,6 +22,7 @@ export class AuthController {
   @ApiErrors({
     400: 'password must be longer than or equal to 8 characters',
     409: 'E-mail já cadastrado',
+    429: 'Muitas tentativas; aguarde um minuto e tente de novo',
   })
   @ApiOperation({
     summary: '[Público] Cadastrar cliente',
@@ -35,6 +38,7 @@ export class AuthController {
   @ApiErrors({
     400: 'email must be an email',
     401: 'E-mail ou senha inválidos',
+    429: 'Muitas tentativas; aguarde um minuto e tente de novo',
   })
   @ApiOperation({
     summary: '[Público] Login',
