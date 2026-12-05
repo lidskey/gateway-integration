@@ -138,6 +138,7 @@ A API usa JWT (Bearer). Toda rota exige token, exceto `POST /auth/register`, `PO
 - `POST /auth/login` devolve `{ "accessToken", "tokenType": "Bearer" }`. O token expira em `JWT_EXPIRES_IN` (padrão `1h`) e só carrega `sub` (id) e `role`.
 - Senhas são guardadas com bcrypt (custo 12) e nunca aparecem em nenhuma resposta.
 - O perfil é lido do banco a cada requisição: se mudar, vale na hora, sem esperar o token expirar.
+- **Limite de tentativas:** `POST /auth/login` e `POST /auth/register` aceitam até `AUTH_RATE_LIMIT` requisições por minuto por IP (padrão 10). Acima disso, a resposta é **429**. Isso dificulta ataques de força bruta contra senhas.
 
 ### O cliente só acessa os próprios dados
 
@@ -161,6 +162,7 @@ O seed não altera nada se o e-mail já existir.
 | `JWT_SECRET` | Segredo do HS256, com pelo menos 32 caracteres (`openssl rand -base64 48`). |
 | `JWT_EXPIRES_IN` | Validade do token, ex.: `1h`. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Usados só pelo `npm run seed:admin`. |
+| `AUTH_RATE_LIMIT` | Tentativas de login/cadastro por IP por minuto (padrão `10`). |
 
 ## Gateway de pagamento
 
@@ -216,7 +218,7 @@ npm run test:cov    # cobertura
 - **Falha do gateway não perde a compra.** A transação é gravada antes da chamada externa (fora de transação do banco). Se o gateway falhar, ela fica `failed` com o motivo, e a API responde 502 com o `transactionId`.
 - **Sem novas tentativas automáticas.** O gateway não tem chave de idempotência; repetir um `POST /payments` poderia gerar cobrança duplicada.
 - **Dono sempre do token.** O comprador nunca vem do body ou da URL. Recurso de outra pessoa responde 404 (e não 403), para não revelar que ele existe.
-- **Logs da integração.** Cada chamada ao gateway registra rota, status HTTP, id do pagamento e duração; falhas saem como `WARN`. O token nunca é registrado.
+- **Logs da integração.** Cada chamada ao gateway registra rota, status HTTP, id do pagamento e duração; falhas saem como `WARN`. O token nunca é registrado. Com `LOG_FORMAT=json` no `.env`, cada log vira uma linha JSON (`level`, `timestamp`, `context`, `message` e `traceId`, que liga todas as linhas da mesma requisição), pronta para ferramentas de log. Sem a variável, os logs saem em texto colorido, mais legível no desenvolvimento.
 
 ## Uso de IA
 
