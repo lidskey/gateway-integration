@@ -1,50 +1,129 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# gateway-integration
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+API REST de uma **loja de cursos digitais**: clientes se cadastram, compram cursos e acompanham as próprias compras; cada compra gera um pagamento no gateway de pagamento **Juntos Se Faz** (ambiente de testes). Um administrador gerencia o catálogo e confirma, cancela, recusa ou estorna os pagamentos.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+Projeto desenvolvido para o desafio técnico de Desenvolvedor Back-end Júnior da Juntos Se Faz.
 
-## Description
+## Sumário
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+- [Tecnologias](#tecnologias)
+- [Arquitetura](#arquitetura)
+- [Como rodar localmente](#como-rodar-localmente)
+- [Testando a API (Swagger)](#testando-a-api-swagger)
+- [Endpoints](#endpoints)
+- [Autenticação e perfis](#autenticação-e-perfis)
+- [Gateway de pagamento](#gateway-de-pagamento)
+- [Testes automatizados](#testes-automatizados)
+- [Decisões técnicas](#decisões-técnicas)
+- [Uso de IA](#uso-de-ia)
 
-## Project setup
+## Tecnologias
 
-```bash
-$ npm install
+| Camada | Escolha |
+|---|---|
+| Linguagem e framework | TypeScript, Node.js 22, NestJS 12 (ESM) |
+| Banco de dados | MySQL 8.4 (Docker Compose), TypeORM com migrations |
+| Autenticação | JWT (`@nestjs/jwt`), senhas com bcrypt (`bcryptjs`) |
+| Validação | `class-validator` com `ValidationPipe` global (rejeita campos desconhecidos) |
+| Documentação | Swagger/OpenAPI (`@nestjs/swagger`) em `/docs` |
+| Testes | Vitest e Supertest (unitários e e2e) |
+| Integração de pagamento | API de staging da [Juntos Se Faz](https://www.juntosefaz.com.br/gateway), com `fetch` nativo |
+
+## Arquitetura
+
+Organização em módulos do NestJS, cada um com controller (HTTP), service (regras de negócio) e repository (acesso ao banco):
+
+```
+src/
+├── auth/           cadastro, login, guards globais (JWT e perfil), decorators @Public, @Roles e @CurrentUser
+├── users/          usuários (entidade, perfis) — gestão só para ADMIN
+├── courses/        catálogo de cursos (produtos digitais)
+├── transactions/   compras, regras de status do pagamento e ações do admin
+├── gateway/        cliente HTTP do gateway de pagamento (único ponto que fala com a API externa)
+├── health/         verificação de saúde da API e do banco
+├── common/         utilitários compartilhados (erros do MySQL, documentação de erros no Swagger)
+├── config/         configuração do banco
+└── database/       data source, migrations e seed do admin
 ```
 
-## Compile and run the project
+**Modelo de dados:**
+
+- `users`: `id`, `name`, `email` (único), `password_hash` (bcrypt), `role` (`CUSTOMER` ou `ADMIN`).
+- `courses`: `id`, `title`, `description`, `price_cents`, `currency`, `active`.
+- `transactions`: `id` (UUID), `user_id`, `course_id`, `amount_cents` (preço copiado do curso no momento da compra), `currency`, `status` (`pending`, `paid`, `failed`, `canceled`, `refunded`), `payment_method` (`pix`, `boleto`, `credit_card`), `installments`, `gateway_payment_id` (único), `pix_code`, `failure_reason`. Chaves estrangeiras com `RESTRICT`: registros financeiros não são apagados em cascata.
+
+Valores monetários são guardados sempre em **centavos** (inteiro); a conversão para reais acontece só no cliente do gateway.
+
+## Como rodar localmente
+
+**Pré-requisitos:** Node.js 22+, Docker e Docker Compose.
 
 ```bash
-# development
-$ npm run start
+# 1. Dependências
+npm install
 
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+# 2. Variáveis de ambiente: copie o exemplo e preencha os valores
+cp .env.example .env
 ```
 
-## Autenticação
+No `.env`, preencha:
+
+| Variável | O que colocar |
+|---|---|
+| `DB_*` | Já vêm prontos para o MySQL do Docker Compose. |
+| `JWT_SECRET` | Um segredo de 32+ caracteres: `openssl rand -base64 48` |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | E-mail e senha (12 a 72 caracteres) do primeiro administrador. |
+| `GATEWAY_TOKEN` | Token de staging, obtido na conta da [Juntos Se Faz](https://www.juntosefaz.com.br/gateway). |
+
+```bash
+# 3. Banco de dados (MySQL em Docker)
+docker compose up -d
+
+# 4. Tabelas e primeiro administrador
+npm run migration:run
+npm run seed:admin
+
+# 5. API em modo de desenvolvimento
+npm run start:dev
+```
+
+A API sobe em `http://localhost:3000`. Para conferir: `curl http://localhost:3000/health` deve responder `{"status":"ok","database":"up"}`.
+
+O catálogo começa vazio: crie um curso como admin (`POST /courses`) antes de testar uma compra.
+
+## Testando a API (Swagger)
+
+A documentação interativa fica em **http://localhost:3000/docs**. Cada rota mostra o perfil exigido no título (ex.: `[ADMIN] Aprovar pagamento`), os campos com exemplos e todos os códigos de resposta, com exemplo do corpo.
+
+Roteiro rápido de uma compra completa:
+
+1. `POST /auth/login` com o `ADMIN_EMAIL` e o `ADMIN_PASSWORD` do `.env`. Copie o `accessToken`.
+2. Clique em **Authorize** e cole o token. Crie um curso em `POST /courses`.
+3. `POST /auth/register` para criar um cliente. A resposta já traz um `accessToken`. Faça **Authorize → Logout** e autorize com o token do cliente.
+4. `POST /transactions` com `{ "courseId": 1, "paymentMethod": "pix" }`. A resposta traz o `id` da transação, o `gatewayPaymentId` e o `pixCode` gerados pelo gateway.
+5. Volte ao token do admin e chame `POST /transactions/{id}/approve` com o `id` da transação. O status passa a `paid`.
+
+Também há uma coleção do **Insomnia** com 43 requisições em `docs_tests/insomnia.json` (importe e preencha `admin_email` e `admin_password` no environment).
+
+## Endpoints
+
+| Método e rota | Perfil | Descrição |
+|---|---|---|
+| `POST /auth/register` | Público | Cadastra um cliente e devolve o token |
+| `POST /auth/login` | Público | Login, devolve o token |
+| `GET /health` | Público | Saúde da API e do banco |
+| `GET /courses`, `GET /courses/:id` | Público | Catálogo |
+| `POST /courses`, `PATCH /courses/:id` | ADMIN | Cria e edita cursos |
+| `GET /users`, `GET/PATCH/DELETE /users/:id` | ADMIN | Gestão de usuários |
+| `POST /transactions` | CUSTOMER | Compra um curso (cria o pagamento no gateway) |
+| `GET /transactions` | CUSTOMER, ADMIN | Lista com filtros (`status`, `paymentMethod`, `courseId`, `userId`) e paginação por cursor |
+| `GET /transactions/:id` | CUSTOMER, ADMIN | Detalhe de uma transação |
+| `POST /transactions/:id/approve` | ADMIN | `pending` → `paid` |
+| `POST /transactions/:id/decline` | ADMIN | `pending` → `failed` |
+| `POST /transactions/:id/cancel` | ADMIN | `pending` → `canceled` |
+| `POST /transactions/:id/refund` | ADMIN | `paid` → `refunded` |
+
+## Autenticação e perfis
 
 A API usa JWT (Bearer). Toda rota exige token, exceto `POST /auth/register`, `POST /auth/login`, `GET /health` e o catálogo (`GET /courses`, `GET /courses/:id`). A documentação interativa fica em `/docs` (Swagger): use o botão **Authorize** com o `accessToken` do login.
 
@@ -118,83 +197,53 @@ Qualquer outra transição responde **409**. O gateway aceita ações em qualque
 
 Os testes não chamam o gateway real: os e2e usam um gateway falso (`test/fake-gateway.ts`).
 
-## Run tests
+## Testes automatizados
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+npm test            # unitários
+npm run test:e2e    # ponta a ponta (precisa do MySQL rodando e das migrations aplicadas)
+npm run test:cov    # cobertura
 ```
 
-## Deployment
+- **Unitários:** regras de transação e de status, cliente do gateway (conversão de valores, erros, timeout, logs sem token), guard de perfis e a documentação do Swagger (o perfil no título de cada rota é conferido contra o `@Roles`/`@Public` real).
+- **E2E:** a aplicação inteira contra o MySQL, com o gateway substituído por um falso (`test/fake-gateway.ts`), sem chamadas à internet. Cobrem cadastro (o `role` do body é ignorado), 401 sem token, 403 para cliente em rota de admin, **404 quando um cliente tenta ver a transação de outro**, listagem filtrada pelo dono, aprovação, cancelamento, recusa, estorno, transições inválidas (409) e gateway fora do ar (502 com a transação registrada como `failed`).
+- A integração com o gateway real foi validada manualmente pelo Swagger, pelo Insomnia e por um roteiro que chamou todas as rotas em sucesso e erro.
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+## Decisões técnicas
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+- **Sem webhook, a confirmação é do admin.** O gateway de staging não documenta webhooks nem consulta de status real (`GET /payments/:id` só ecoa o id). Por isso, todos os pagamentos começam `pending` e as rotas de admin (`approve`, `decline`, `cancel`, `refund`) fazem o papel da confirmação, chamando a ação correspondente no gateway.
+- **Regras de transição na API.** O gateway aceita qualquer ação em qualquer ordem; a API só permite as transições válidas (409 nas demais) e grava a mudança com uma atualização condicional ao status atual, para que duas ações simultâneas não se sobrescrevam.
+- **Falha do gateway não perde a compra.** A transação é gravada antes da chamada externa (fora de transação do banco). Se o gateway falhar, ela fica `failed` com o motivo, e a API responde 502 com o `transactionId`.
+- **Sem novas tentativas automáticas.** O gateway não tem chave de idempotência; repetir um `POST /payments` poderia gerar cobrança duplicada.
+- **Dono sempre do token.** O comprador nunca vem do body ou da URL. Recurso de outra pessoa responde 404 (e não 403), para não revelar que ele existe.
+- **Logs da integração.** Cada chamada ao gateway registra rota, status HTTP, id do pagamento e duração; falhas saem como `WARN`. O token nunca é registrado.
 
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
+## Uso de IA
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+Usei IA durante o desenvolvimento, apenas ferramentas da Anthropic:
 
-## Observability
+| Ferramenta | Etapa | Uso |
+|---|---|---|
+| **Claude** (chat, claude.ai) | Planejamento | Pesquisa sobre boas práticas de autenticação e escrita do prompt com os requisitos de autenticação e perfis (`src/docs/specs/auth-rbac.md`). |
+| **Claude Code** (terminal) | Implementação, testes e documentação | Análise do projeto e da documentação do gateway, planos de implementação, código, testes, Swagger, README e coleção do Insomnia. |
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+**O que foi feito com ajuda de IA e por quê:**
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+- **Autenticação e perfis** (módulo `auth`, migration e seed do admin): parti de uma especificação mais ampla e a reduzi para a versão simples atual, adequada ao escopo do desafio.
+- **Integração com o gateway** (módulo `gateway` e fluxo em `transactions`): a IA leu a documentação do gateway e testou a API de staging antes de propor o fluxo.
+- **Testes automatizados, documentação Swagger, README e coleção do Insomnia.**
+- O módulo inicial de transações (cursos, usuários, transações com paginação) foi escrito antes dessas etapas.
 
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
+O motivo foi acelerar a entrega dentro do prazo, mantendo as decisões comigo.
 
-This project is already instrumented. To connect it, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
+**Como revisei, validei e testei:**
 
-```bash
-$ npx @nestjs/observe link
-```
+- **Plano antes do código:** em cada etapa a IA apresentou um plano com as alternativas, e eu aprovei ou escolhi a opção antes da implementação. Exemplos: manter os dados do cliente na tabela `users` em vez de criar `customers`; todos os pagamentos começarem `pending`; transação `failed` com 502 quando o gateway falha.
+- **Testes automatizados** rodando a cada mudança (build, lint e testes unitários e e2e).
+- **Testes manuais** pelo Swagger e pelo Insomnia, como cliente e como admin, incluindo o isolamento entre clientes.
+- **Validação contra o gateway real** de staging: compra, aprovação, cancelamento, recusa e estorno, além de um roteiro que chamou todas as rotas e conferiu os status esperados.
+- **Revisão de segurança** antes de publicar o repositório: conferência de que `.env`, tokens e senhas não estão versionados.
 
-It writes the app key and secret into `.env` and makes every `nest start` script (`start`, `start:dev`, `start:debug`) load it. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
+## API hospedada
 
-Or do it by hand: create an application and an API key at [observe.nestjs.com](https://observe.nestjs.com), and set the pair as `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment the app runs in.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Não há versão hospedada; a API roda localmente conforme [Como rodar localmente](#como-rodar-localmente).
