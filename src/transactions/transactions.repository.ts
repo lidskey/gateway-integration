@@ -15,6 +15,7 @@ export type CreateTransactionData = Pick<
   | 'status'
   | 'paymentMethod'
   | 'installments'
+  | 'idempotencyKey'
 >;
 
 export type GatewayResultData = Partial<
@@ -56,6 +57,13 @@ export class TransactionsRepository {
   /** Com `userId`, só encontra a transação se ela for desse usuário. */
   findById(id: string, userId?: number): Promise<Transaction | null> {
     return this.repo.findOneBy(userId === undefined ? { id } : { id, userId });
+  }
+
+  findByIdempotencyKey(
+    userId: number,
+    idempotencyKey: string,
+  ): Promise<Transaction | null> {
+    return this.repo.findOneBy({ userId, idempotencyKey });
   }
 
   findByGatewayPaymentId(

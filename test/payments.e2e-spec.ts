@@ -196,6 +196,29 @@ describe('Pagamentos com o gateway (e2e)', () => {
     await act(tx.id, 'cancel', customerToken).expect(403);
   });
 
+  it('Idempotency-Key: repetir a compra devolve a mesma transação (200), sem novo pagamento', async () => {
+    const key = `compra-${run}`;
+    const first = await buy().set('Idempotency-Key', key).expect(201);
+    expect(first.headers['idempotent-replayed']).toBeUndefined();
+
+    const again = await buy().set('Idempotency-Key', key).expect(200);
+    expect(again.headers['idempotent-replayed']).toBe('true');
+    expect(again.body.id).toBe(first.body.id);
+    expect(again.body.gatewayPaymentId).toBe(first.body.gatewayPaymentId);
+
+    const count = await db
+      .getRepository(Transaction)
+      .countBy({ idempotencyKey: key });
+    expect(count).toBe(1);
+  });
+
+  it('Idempotency-Key usada em outra compra é 422; formato inválido é 400', async () => {
+    const key = `outra-${run}`;
+    await buy('pix').set('Idempotency-Key', key).expect(201);
+    await buy('boleto').set('Idempotency-Key', key).expect(422);
+    await buy().set('Idempotency-Key', 'chave com espaço').expect(400);
+  });
+
   it('gateway fora do ar: 502 e a transação fica registrada como failed', async () => {
     gateway.failNext = true;
     const res = await buy().expect(502);

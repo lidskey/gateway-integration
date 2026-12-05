@@ -7,7 +7,10 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { isMissingReferenceViolation } from '../common/database/mysql-errors.js';
+import {
+  isMissingReferenceViolation,
+  isUniqueViolation,
+} from '../common/database/mysql-errors.js';
 import { CoursesService } from '../courses/courses.service.js';
 import {
   GATEWAY_ACTION_STATUS,
@@ -40,6 +43,14 @@ export interface CreateTransactionInput {
   courseId: number;
   paymentMethod: PaymentMethod;
   installments?: number;
+  /** Header Idempotency-Key: a mesma chave devolve a mesma compra. */
+  idempotencyKey?: string;
+}
+
+export interface PurchaseResult {
+  transaction: Transaction;
+  /** true quando a chave já tinha sido usada e a compra original foi devolvida. */
+  replayed: boolean;
 }
 
 export interface ListTransactionsInput extends TransactionFilter {
@@ -70,6 +81,64 @@ export class TransactionsService {
     private readonly simulator: PaymentSimulator,
   ) {}
 
+  /**
+   * Compra com chave de idempotência opcional. Repetir o pedido com a mesma
+   * chave (ex.: o cliente não recebeu a resposta e tentou de novo) devolve a
+   * transação original sem criar outro pagamento no gateway.
+   */
+  async purchase(input: CreateTransactionInput): Promise<PurchaseResult> {
+    const key = input.idempotencyKey;
+    if (!key) return { transaction: await this.create(input), replayed: false };
+
+    const existing = await this.transactions.findByIdempotencyKey(
+      input.userId,
+      key,
+    );
+    if (existing) return this.replay(existing, input);
+
+    try {
+      return { transaction: await this.create(input), replayed: false };
+    } catch (error) {
+      // Dois pedidos com a mesma chave ao mesmo tempo: o índice único deixa
+      // só um gravar, antes de qualquer chamada ao gateway.
+      if (!isUniqueViolation(error)) throw error;
+      const winner = await this.transactions.findByIdempotencyKey(
+        input.userId,
+        key,
+      );
+      if (!winner) throw error;
+      return this.replay(winner, input);
+    }
+  }
+
+  private replay(
+    existing: Transaction,
+    input: CreateTransactionInput,
+  ): PurchaseResult {
+    const samePurchase =
+      existing.courseId === input.courseId &&
+      existing.paymentMethod === input.paymentMethod &&
+      existing.installments === (input.installments ?? 1);
+    if (!samePurchase) {
+      throw new UnprocessableEntityException(
+        'Idempotency-Key já usada em outra compra; gere uma chave nova',
+      );
+    }
+    if (
+      existing.status === TransactionStatus.PENDING &&
+      !existing.gatewayPaymentId &&
+      !existing.failureReason
+    ) {
+      throw new ConflictException(
+        'A compra com esta Idempotency-Key ainda está em processamento; tente de novo em instantes',
+      );
+    }
+    this.logger.log(
+      `Idempotency-Key repetida: devolvendo a transação ${existing.id}`,
+    );
+    return { transaction: existing, replayed: true };
+  }
+
   async create(input: CreateTransactionInput): Promise<Transaction> {
     const installments = input.installments ?? 1;
     if (installments > 1 && input.paymentMethod !== PaymentMethod.CREDIT_CARD) {
@@ -97,6 +166,7 @@ export class TransactionsService {
         status: TransactionStatus.PENDING,
         paymentMethod: input.paymentMethod,
         installments,
+        idempotencyKey: input.idempotencyKey ?? null,
       });
     } catch (error) {
       // Usuário ou curso removido entre a verificação e o insert.

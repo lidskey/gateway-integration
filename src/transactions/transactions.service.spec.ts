@@ -6,6 +6,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { QueryFailedError } from 'typeorm';
 import { CoursesService } from '../courses/courses.service.js';
 import { Course } from '../courses/entities/course.entity.js';
 import { GatewayClient, GatewayError } from '../gateway/gateway.client.js';
@@ -45,6 +46,7 @@ describe('TransactionsService', () => {
     insert: vi.fn(),
     findById: vi.fn(),
     findByGatewayPaymentId: vi.fn(),
+    findByIdempotencyKey: vi.fn(),
     findPage: vi.fn(),
     updateIfStatus: vi.fn(),
   };
@@ -96,6 +98,7 @@ describe('TransactionsService', () => {
         status: TransactionStatus.PENDING,
         paymentMethod: PaymentMethod.PIX,
         installments: 1,
+        idempotencyKey: null,
       });
     });
 
@@ -316,6 +319,95 @@ describe('TransactionsService', () => {
       await expect(
         service.runPaymentAction('t-1', 'cancel'),
       ).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    describe('purchase com Idempotency-Key', () => {
+      const input = {
+        userId: 3,
+        courseId: 7,
+        paymentMethod: PaymentMethod.PIX,
+        idempotencyKey: 'chave-1',
+      };
+      const original = (overrides: Partial<Transaction> = {}) =>
+        ({
+          id: 'tx-orig',
+          userId: 3,
+          courseId: 7,
+          paymentMethod: PaymentMethod.PIX,
+          installments: 1,
+          status: TransactionStatus.PENDING,
+          gatewayPaymentId: 'payments_orig',
+          failureReason: null,
+          ...overrides,
+        }) as Transaction;
+
+      it('primeira vez: cria a compra e grava a chave', async () => {
+        repo.findByIdempotencyKey.mockResolvedValue(null);
+        const { replayed } = await service.purchase(input);
+        expect(replayed).toBe(false);
+        expect(repo.insert).toHaveBeenCalledWith(
+          expect.objectContaining({ idempotencyKey: 'chave-1' }),
+        );
+      });
+
+      it('chave repetida: devolve a original sem chamar o gateway', async () => {
+        repo.findByIdempotencyKey.mockResolvedValue(original());
+        const { transaction, replayed } = await service.purchase(input);
+        expect(replayed).toBe(true);
+        expect(transaction.id).toBe('tx-orig');
+        expect(repo.insert).not.toHaveBeenCalled();
+        expect(gateway.createPayment).not.toHaveBeenCalled();
+      });
+
+      it('chave repetida com outra compra: 422', async () => {
+        repo.findByIdempotencyKey.mockResolvedValue(
+          original({ paymentMethod: PaymentMethod.BOLETO }),
+        );
+        await expect(service.purchase(input)).rejects.toBeInstanceOf(
+          UnprocessableEntityException,
+        );
+      });
+
+      it('original ainda sem resposta do gateway: 409', async () => {
+        repo.findByIdempotencyKey.mockResolvedValue(
+          original({ gatewayPaymentId: null }),
+        );
+        await expect(service.purchase(input)).rejects.toBeInstanceOf(
+          ConflictException,
+        );
+      });
+
+      it('original que falhou no gateway é devolvida como está', async () => {
+        repo.findByIdempotencyKey.mockResolvedValue(
+          original({
+            status: TransactionStatus.FAILED,
+            gatewayPaymentId: null,
+            failureReason: 'Gateway inacessível',
+          }),
+        );
+        const { transaction, replayed } = await service.purchase(input);
+        expect(replayed).toBe(true);
+        expect(transaction.status).toBe(TransactionStatus.FAILED);
+      });
+
+      it('pedidos simultâneos: quem perde no índice único recebe a original', async () => {
+        const duplicate = Object.assign(
+          new QueryFailedError('', [], new Error()),
+          {
+            driverError: { code: 'ER_DUP_ENTRY' },
+          },
+        );
+        repo.findByIdempotencyKey
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(original({ status: TransactionStatus.PAID }));
+        repo.insert.mockRejectedValue(duplicate);
+
+        const { transaction, replayed } = await service.purchase(input);
+
+        expect(replayed).toBe(true);
+        expect(transaction.id).toBe('tx-orig');
+        expect(gateway.createPayment).not.toHaveBeenCalled();
+      });
     });
 
     describe('applyWebhook', () => {

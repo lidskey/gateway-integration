@@ -17,6 +17,8 @@ import { TransactionStatus } from '../enums/transaction-status.enum.js';
 @Index(['createdAt', 'id'])
 @Index(['userId', 'createdAt'])
 @Index(['courseId', 'createdAt'])
+// A mesma chave de idempotência só vale uma vez por comprador.
+@Index(['userId', 'idempotencyKey'], { unique: true })
 export class Transaction {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -65,6 +67,15 @@ export class Transaction {
     unique: true,
   })
   gatewayPaymentId: string | null;
+
+  /** Header Idempotency-Key da compra: repetir o pedido devolve esta transação. */
+  @Column({
+    name: 'idempotency_key',
+    type: 'varchar',
+    length: 64,
+    nullable: true,
+  })
+  idempotencyKey: string | null;
 
   /** Código Pix devolvido pelo gateway (só para pagamentos Pix). */
   @Column({ name: 'pix_code', type: 'varchar', length: 255, nullable: true })
