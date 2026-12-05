@@ -8,7 +8,8 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiErrors } from '../common/swagger/api-errors.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { User } from '../users/entities/user.entity.js';
@@ -27,6 +28,28 @@ export class TransactionsController {
   constructor(private readonly transactionsService: TransactionsService) {}
 
   /** Só CUSTOMER compra, e sempre para si mesmo. */
+  @ApiErrors({
+    400: 'Parcelamento disponível apenas para cartão de crédito',
+    401: true,
+    404: 'Usuário ou curso não encontrado',
+    422: 'Curso 2 não está disponível para venda',
+  })
+  @ApiResponse({
+    status: 502,
+    description:
+      'Gateway fora do ar ou com erro: a transação fica registrada como failed, com o motivo',
+    content: {
+      'application/json': {
+        example: {
+          statusCode: 502,
+          error: 'Bad Gateway',
+          message:
+            'Não foi possível processar o pagamento no gateway; a transação foi registrada como falha',
+          transactionId: '1130c2e8-2211-4ca9-a472-52b04105b4c2',
+        },
+      },
+    },
+  })
   @ApiOperation({
     summary: '[CUSTOMER] Comprar curso',
     description:
@@ -48,6 +71,7 @@ export class TransactionsController {
     );
   }
 
+  @ApiErrors({ 400: 'limit must not be greater than 100', 401: true })
   @ApiOperation({
     summary: '[CUSTOMER, ADMIN] Listar transações',
     description:
@@ -66,6 +90,11 @@ export class TransactionsController {
     };
   }
 
+  @ApiErrors({
+    400: 'Validation failed (uuid is expected)',
+    401: true,
+    404: 'Transação 1130c2e8-2211-4ca9-a472-52b04105b4c2 não encontrada',
+  })
   @ApiOperation({
     summary: '[CUSTOMER, ADMIN] Ver transação',
     description:
@@ -86,6 +115,13 @@ export class TransactionsController {
   // recusar fazem o papel da confirmação do pagamento.
 
   /** PENDING → PAID. */
+  @ApiErrors({
+    400: 'Validation failed (uuid is expected)',
+    401: true,
+    404: 'Transação não encontrada',
+    409: 'Não é possível aprovar uma transação com status paid',
+    502: 'Não foi possível aprovar o pagamento no gateway; nada foi alterado',
+  })
   @ApiOperation({
     summary: '[ADMIN] Aprovar pagamento',
     description:
@@ -101,6 +137,13 @@ export class TransactionsController {
   }
 
   /** PENDING → FAILED. */
+  @ApiErrors({
+    400: 'Validation failed (uuid is expected)',
+    401: true,
+    404: 'Transação não encontrada',
+    409: 'Não é possível recusar uma transação com status paid',
+    502: 'Não foi possível recusar o pagamento no gateway; nada foi alterado',
+  })
   @ApiOperation({
     summary: '[ADMIN] Recusar pagamento',
     description: 'pending → failed. 409 se a transação não estiver pending.',
@@ -115,6 +158,13 @@ export class TransactionsController {
   }
 
   /** PENDING → CANCELED. */
+  @ApiErrors({
+    400: 'Validation failed (uuid is expected)',
+    401: true,
+    404: 'Transação não encontrada',
+    409: 'Não é possível cancelar uma transação com status paid',
+    502: 'Não foi possível cancelar o pagamento no gateway; nada foi alterado',
+  })
   @ApiOperation({
     summary: '[ADMIN] Cancelar pagamento',
     description: 'pending → canceled. 409 se a transação não estiver pending.',
@@ -129,6 +179,13 @@ export class TransactionsController {
   }
 
   /** PAID → REFUNDED. */
+  @ApiErrors({
+    400: 'Validation failed (uuid is expected)',
+    401: true,
+    404: 'Transação não encontrada',
+    409: 'Não é possível estornar uma transação com status pending',
+    502: 'Não foi possível estornar o pagamento no gateway; nada foi alterado',
+  })
   @ApiOperation({
     summary: '[ADMIN] Estornar pagamento',
     description: 'paid → refunded. 409 se a transação não estiver paid.',

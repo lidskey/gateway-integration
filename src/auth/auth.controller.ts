@@ -1,4 +1,5 @@
 import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { ApiErrors } from '../common/swagger/api-errors.decorator.js';
 import { ApiOperation } from '@nestjs/swagger';
 import { AuthService } from './auth.service.js';
 import { Public } from './decorators/public.decorator.js';
@@ -16,6 +17,10 @@ export class AuthController {
    * Sempre cria um CUSTOMER (um `role` no body é ignorado) e já devolve o
    * token, para o cliente novo poder comprar sem chamar o login.
    */
+  @ApiErrors({
+    400: 'password must be longer than or equal to 8 characters',
+    409: 'E-mail já cadastrado',
+  })
   @ApiOperation({
     summary: '[Público] Cadastrar cliente',
     description:
@@ -27,6 +32,10 @@ export class AuthController {
   }
 
   // 200, não 201: o login não cria um recurso.
+  @ApiErrors({
+    400: 'email must be an email',
+    401: 'E-mail ou senha inválidos',
+  })
   @ApiOperation({
     summary: '[Público] Login',
     description: 'Devolve o token de acesso (JWT, expira em 1h).',

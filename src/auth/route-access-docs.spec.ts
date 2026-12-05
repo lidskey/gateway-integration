@@ -7,6 +7,7 @@ import { ROLES_KEY } from './decorators/roles.decorator.js';
 // Os pacotes não exportam essas constantes.
 const PATH_METADATA = 'path';
 const API_OPERATION = 'swagger/apiOperation';
+const API_RESPONSE = 'swagger/apiResponse';
 
 // Todos os controllers da aplicação, inclusive os que forem criados depois.
 const modules = import.meta.glob<Record<string, unknown>>(
@@ -61,6 +62,15 @@ describe('Perfil exigido na documentação do Swagger', () => {
       expect(operation?.summary).toMatch(
         new RegExp(`^\\[${expectedAccess(controller, handler)}\\] `),
       );
+    },
+  );
+
+  it.each(routes)(
+    '$route: rota protegida documenta o 401',
+    ({ controller, handler }) => {
+      if (expectedAccess(controller, handler) === 'Público') return;
+      const responses = Reflect.getMetadata(API_RESPONSE, handler) ?? {};
+      expect(Object.keys(responses)).toContain('401');
     },
   );
 });
